@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+"""
+Lossless sibling of lossydm / lossypi, but for the pole resolved currents:
+takes the chunked Jp_* files produced by nozand when save_pole_currents=True
+in Initial.py and puts them into one PoleCurrents.npz, then compresses it with
+the built-in numpy savez_compressed, or with the xz tool. Every point of the
+pole currents that the calculation saved is kept, nothing is interpolated or
+thrown away.
+
+The time axis is read from the times* chunks, like compress_currents does for
+the total currents. Unlike compress_currents, the times* files are NOT deleted
+here, since they are shared with current_* / DMt.
+
+do a compress_pole_currents --help to see usage.
+
+"""
+import ctypes
+_me = ctypes.CDLL(None)
+_me.prctl(15, b"compress_pole_currents", 0, 0, 0)
+import sys, os, subprocess
+import numpy as np
+from Zandpack.plot import JP
+args = sys.argv[1:]
+options = {'folder':'ABC_save',
+           "n":"2",
+           "delete":"True",
+           "usexz":"True",
+           "extremexz":"False",
+           "xzlevel":"7",
+           }
+if '--help' in args:
+    print("This tool takes the chunks of the pole resolved currents (Jp_*) produced by nozand and puts them into one file and then compresses it using the built-in numpy savez_compressed, or using the xz tool.")
+    print("The pole currents are stored losslessly: all points that the calculation saved are kept, and summing the last axis still gives current_<lead>.")
+    print('Keywords and default values. Assign with "keyword=value" argument after the compress_pole_currents command (no spaces!)')
+    for keys,values in options.items():
+        print(keys, ':', values)
+    exit()
+
+path       = args[0].replace(' ', '').split('=')[1]
+os.chdir(path)
+new_folder = os.getcwd()
+sys.path.append(new_folder)
+
+
+for a in args:
+    if 'command' not in a:
+        split = a.replace(' ', '').split('=')
+    else:
+        split = a.split('=')
+    options.update({split[0]:split[1]})
+
+t, PP = JP([options["folder"]], n = int(options["n"]))
+
+nt = len(t)
+print("Read " + str(nt) + " time points")
+for k in range(len(PP)):
+    print("Lead " + str(k) + " : pole current array of shape " + str(PP[k].shape))
+
+# Lossless storage: all points, original dtype, no tolerance, no interpolation.
+# NX is the number of contour poles (N_L + 2*N_F) that the last axis resolves.
+dic = {"t": t, "NX": PP[0].shape[-1]}
+for k in range(len(PP)):
+    dic["Jp_" + str(k)] = PP[k]
+
+npz_path = options["folder"] + "/PoleCurrents.npz"
+
+if options["usexz"] == "False":
+    np.savez_compressed(npz_path, **dic)
+else:
+    np.savez(npz_path, # uncompressed, so xz has raw bytes to work with
+             **dic)
+    xzlevel = options["xzlevel"]
+    if options["extremexz"]=="True":
+        subprocess.run(["xz", "-"+xzlevel, "-e", "-T0", "-f", npz_path], check=True)
+    else:
+        subprocess.run(["xz", "-"+xzlevel,       "-T0", "-f", npz_path], check=True)
+
+assert ("PoleCurrents.npz.xz" in os.listdir(options["folder"]) ) or ("PoleCurrents.npz" in os.listdir(options["folder"]))
+
+t_arc, P_arc = JP([options["folder"]], n=int(options["n"]), prefer_full=False)
+
+assert t.shape == t_arc.shape, \
+    "Time array shapes differ: raw " + str(t.shape) \
+    + " vs archive " + str(t_arc.shape)
+assert np.array_equal(t, t_arc), "Times differ between raw and archive!"
+
+assert len(PP) == len(P_arc) == int(options["n"]), \
+    "Number of leads differ: raw " + str(len(PP)) \
+    + " vs archive " + str(len(P_arc))
+
+for k in range(len(PP)):
+    assert PP[k].shape == P_arc[k].shape, \
+        "Lead " + str(k) + " shape mismatch: raw " + str(PP[k].shape) \
+        + " vs archive " + str(P_arc[k].shape)
+    assert PP[k].dtype == P_arc[k].dtype, \
+        "Lead " + str(k) + " dtype mismatch (lossy storage?): " \
+        + str(PP[k].dtype) + " vs " + str(P_arc[k].dtype)
+    assert np.array_equal(PP[k], P_arc[k]), \
+        "Lead " + str(k) + " pole currents differ between raw and archive!"
+
+print("Verification passed: archive pole currents and times are "
+      "bit-identical to the original chunked files.")
+
+
+if options["delete"]=="True":
+    print("Deleting previous pole currents from "+options["folder"])
+    os.system("rm -f "+options["folder"]+"/Jp_*.npy")
+    os.system("rm -f "+options["folder"]+"/Jp_*.npz")
+    # times* are shared with current_* / DMt, so they are left alone here.
+    if options["usexz"]=="True":
+        os.system("rm -f "+options["folder"]+"/PoleCurrents.npz")
+    else:
+        os.system("rm -f "+options["folder"]+"/PoleCurrents.npz.xz")

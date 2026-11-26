@@ -7,7 +7,7 @@ Created on Mon Mar 16 16:47:40 2026
 """
 import numpy as np
 import os, sisl, time, inspect, datetime
-from Zandpack.plot import J, DM
+from Zandpack.plot import J, DM, JP
 from copy import deepcopy
 from pickle import load
 from Zandpack.PadeDecomp import Hu_poles, FD_expanded
@@ -52,6 +52,7 @@ class Input:   # Handles the Initial.py file
                  saveevery=50,
                  n_dm_compress=10, 
                  save_PI = False,
+                 save_pole_currents = False,
                  verbose=True,
                  orthogonal=True,
                  compress_mat=True,
@@ -75,6 +76,7 @@ class Input:   # Handles the Initial.py file
         self.stepsize=stepsize
         self.n_dm_compress=n_dm_compress
         self.save_PI = save_PI
+        self.save_pole_currents = save_pole_currents
         self.verbose = verbose
         self.orthogonal = True
         self.saveevery = saveevery
@@ -83,7 +85,15 @@ class Input:   # Handles the Initial.py file
         self.dm_occ_only=dm_occ_only
         self.initial_file=initial_file
         self.bias_file=bias_file
-    
+
+    # Defaults for keywords that were added after older pickles were written.
+    # Unpickling bypasses __init__, so these have to be backfilled here.
+    _late_defaults = {"compress_mat": True, "dm_triu_only": True,
+                      "dm_occ_only": False, "save_pole_currents": False,
+                      "initial_file": "Initial.py", "bias_file": "Bias.py"}
+    def __setstate__(self, state):
+        self.__dict__.update({**self._late_defaults, **state})
+
     def write_initial(self, prefix):
         """
         Write the Initial.py file using the parameters defined in the initialization, or has been set manually after initialization.
@@ -104,6 +114,8 @@ class Input:   # Handles the Initial.py file
         text+="stepsize="+str(self.stepsize)+"\n"
         text+="n_dm_compress="+str(self.n_dm_compress)+"\n"
         text+="save_PI="+str(self.save_PI)+"\n"
+        # getattr: older pickled Input instances do not have this attribute
+        text+="save_pole_currents="+str(getattr(self, "save_pole_currents", False))+"\n"
         text+="saveevery="+str(self.saveevery)+"\n"
         text+="Adir = name + \'/Arrays/\'\n"
         text+="Arrs = load_dictionary(Adir)\n"
@@ -944,6 +956,9 @@ class Control: # Replaces bash scripting
         return J([self.working_dir+"/"+self.input.name+'_save'])
     def read_dm(self):
         return DM([self.working_dir+"/"+self.input.name+'_save'])
+    def read_pole_currents(self):
+        """Pole resolved currents, (t, [Jp_0, ..]) with Jp_k of shape (n_t, nk, NX)"""
+        return JP([self.working_dir+"/"+self.input.name+'_save'])
     def pickle(self, filename):
         """Saves controller to file"""
         import pickle as pkl
@@ -987,6 +1002,11 @@ class Control: # Replaces bash scripting
         self.systemcall("lossydm           Dir=$PWD folder="+folder+" tol="+str(lossy_dm_tol) + " > " + outfile)
         outfile = "compressJ"+self.outlabel + ".out"
         self.systemcall("compress_currents Dir=$PWD folder="+folder + " n="+str(self.get_n_elecs()) + " > " + outfile)
+        # Only exists when the run wrote pole resolved currents. getattr covers
+        # older pickled Input instances, which have no save_pole_currents.
+        if getattr(self.input, "save_pole_currents", False):
+            outfile = "compressJp"+self.outlabel + ".out"
+            self.systemcall("compress_pole_currents Dir=$PWD folder="+folder + " n="+str(self.get_n_elecs()) + " > " + outfile)
         outfile = "nozand"+self.outlabel+".out"
         self.systemcall("xz "+outfile)
         self.systemcall("mv "+outfile+".xz "+folder+"/")
@@ -1804,6 +1824,10 @@ def archive_calculation(name, arc_name, keep_psi_omg_in_arc = False, clean_origi
         os.system("rm "+name+"/nozand*out.xz")
         os.system("rm "+name+"/current*.npy")
         os.system("rm "+name+"/times*.npy")
+        os.system("rm "+name+"/Jp_*.npy")
+        os.system("rm "+name+"/Jp_*.npz")
+        os.system("rm "+name+"/PoleCurrents.npz")
+        os.system("rm "+name+"/PoleCurrents.npz.xz")
     time.sleep(1.0)
     # File write to indicate succesful archival of the calculation, LLM suggestion.  
     with open(arc_name + "/ARCHIVE_COMPLETE.txt", "w") as f:

@@ -73,6 +73,74 @@ def combine_currents(dirs, n=2, prefer_full=True, currents_arc=False):
     T   =   np.hstack(T)[:-count]
     return T, CC
 
+def combine_pole_currents(dirs, n=2, prefer_full=True, pole_arc=False):
+    """ 
+        dirs :  the *_save directory/ies where a Zand calculation has been done
+        n    : number of electrodes
+
+        Like combine_currents, but for the pole resolved currents, which are
+        written as Jp_<lead>_<step> when save_pole_currents=True in Initial.py.
+
+        The chunks carry one axis more than the currents: Jp_k[t, ik, x], where
+        the last axis runs over the Ntot = N_L + 2*N_F contour poles (not over
+        the lead eigenvalues and not the x-axis of the omega matrices). The
+        scaling is the same as for current_<lead>, so Jp_k.sum(axis=2)
+        reproduces current_<lead>.
+
+        The chunks may be plain .npy or savez_compressed .npz, both are read
+        through flexload. If they have been packed into PoleCurrents.npz or
+        PoleCurrents.npz.xz by the compress_pole_currents cmdtool, they are read
+        from there instead. Raw chunks take precedence (prefer_full=True); set
+        prefer_full=False to force the archive. If pole_arc=True, the raw
+        np.load archive handle is returned instead of (t, [Jp_0, Jp_1, ...]).
+    """
+    C = [[] for i in range(n)]
+    T = []
+    count = 0
+    for d in dirs:
+        f = ld(d)
+        if "PoleCurrents.npz.xz" in f:
+            with lzma.open(d+"/"+"PoleCurrents.npz.xz", "rb") as fh:
+                arc = np.load(io.BytesIO(fh.read()))
+        elif "PoleCurrents.npz" in f:
+            arc = np.load(d+"/PoleCurrents.npz")
+        else:
+            arc = None
+        f = ld(d)
+        f = [v for v in f if v[0:3] == "Jp_"]
+        if len(f)>0 and prefer_full:
+            pass
+        else:
+            assert arc is not None, ("No Jp_* chunks and no PoleCurrents.npz[.xz] "
+                                     "in " + str(d) +
+                                     " (is save_pole_currents=True in Initial.py?)")
+            if pole_arc:
+                return arc
+            return arc["t"], [arc["Jp_"+str(i)] for i in range(n)]
+
+        f.sort(key=natural_keys)
+        tf = [v for v in ld(d) if 'times' in v]
+        tf.sort(key=natural_keys)
+        for ff in f:
+            L     = int(ff.split('_')[1])
+            C[L] += [flexload(d+'/'+ff)]
+
+        for ff in tf:
+            T+=[np.load(d+'/'+ff)]
+        count += 1
+    NK, NX = C[0][0].shape[1:]  # (n_t, NK, NX) chunks
+    for i in range(n):
+        for c in C[i]:
+            assert c.shape[1:] == (NK, NX), ("Inconsistent Jp_* chunk shape: "
+                                             + str(c.shape) + " vs " + str((NK, NX)))
+    CC  =  [np.vstack(C[i]) for i in range(n)]
+    T   =   np.hstack(T)
+    # Each directory contributes one surplus times entry (the state before its
+    # first saved step), so only drop them when they are really there.
+    if len(T) - len(CC[0]) == count:
+        T = T[:-count]
+    return T, CC
+
 def combine_currents_old(dirs, n=2):
     """ 
         dirs :  the *_save directory/ies where a Zand calculation has been done

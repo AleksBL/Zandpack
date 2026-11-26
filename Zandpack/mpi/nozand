@@ -109,12 +109,19 @@ import Initial as _initp
 compress_mat= False
 dm_triu_only= False
 dm_occ_only = False
+save_pole_currents = False
+_testing_save_pole = False
 if hasattr(_initp, "compress_mat"):
     compress_mat = _initp.compress_mat
 if hasattr(_initp, "dm_triu_only"):
     dm_triu_only = _initp.dm_triu_only
 if hasattr(_initp, "dm_occ_only"):
     dm_occ_only = _initp.dm_occ_only
+if hasattr(_initp, "save_pole_currents"):
+    save_pole_currents = _initp.save_pole_currents
+    if save_pole_currents:
+        _testing_save_pole = True # Flag that tests if the pole currents sum to the calculated current.
+
 
 checkpoints = np.array(checkpoints)
 checkpoints = checkpoints[checkpoints > t0]
@@ -400,9 +407,12 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
     for f in files:
         if f[0:2] == "DM":
             os.remove(SaveDir + f)
+        if f[0:3] == "Jp_":
+            os.remove(SaveDir + f)
     TIME_START = time()
     step_count = 0
     currents = [[] for i in range(NL)]
+    pole_currents = [[] for i in range(NL)]
     DM = [SIGS[-1].copy()]
     times = [t0]
     PI_holder = []
@@ -504,12 +514,20 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
                 # Collect PSI parts, assemble and resend to nodes
                 comm.Barrier()# Barrier 4, wait for assignm. to global_psi (psi conj.)
                 _Timer.time(["Assemble global Psi", "Calculate PI"])
-                # Calculate PI
-                # global_psi is actually psi_conj!
+                # Calculate PI, global_psi is actually psi_conj!
                 for _ia in range(NL):
-                    tmp_PI[:, _ia, :, :] = PI_np(global_psi[:, _ia].conj(), # double conjugate, see worker function
+                    _psi_a = global_psi[:, _ia].conj() # double conj, see worker function
+                    tmp_PI[:, _ia, :, :] = PI_np(_psi_a,
                                                  Ixi_all[:, _ia],
                                                  orbidx_alpha[_ia])
+                    if save_pole_currents and i == 0:
+                        # Per-pole current: contract the lead eigenvalue axis (k)
+                        # and the orbital axis (c), keep the pole axis (x).
+                        # Summing axis 1 of _tr_x reproduces trace(PI_np(...)).
+                        _idxajx = orbidx_alpha[_ia]
+                        _tr_x = np.einsum("sxkc,sxkc->sx", _psi_a[... , _idxajx],
+                                          Ixi_all[:, _ia][... , _idxajx], optimize=True)
+                        pole_currents[_ia] += [2 * _tr_x.real / hbar]
 
                 _Timer.time(["Calculate PI", "Calculate Currents"])
                 if i == 0:  # Calculate currents from Q
@@ -522,6 +540,10 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
                         ### currents[elec_count] += [_cur.real/hbar]
                         # current = 2*Re tr(PI) = tr(PI) + tr(PI^dag),
                         currents[elec_count] += [2 * _cur.real/hbar]
+                        if _testing_save_pole:
+                            assert (np.abs(currents[elec_count][-1]
+                                           - pole_currents[elec_count][-1].sum(axis=1)
+                                           ) < 1e-11).all(), "Pole-resolved current not equal to total current, aborting!!!"
                     if save_PI:
                         PI_holder += [tmp_PI.copy()]
                 _Timer.time(["Calculate Currents", "Sigma EOM"])
@@ -550,6 +572,8 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
             if Step_Fourth == 0:
                 for elec_count in range(NL):
                     currents[elec_count] = currents[elec_count][:-1]
+                    if save_pole_currents:
+                        pole_currents[elec_count] = pole_currents[elec_count][:-1]
                 if save_PI:
                     PI_holder = PI_holder[:-1]
             _Timer.time(["Calculate Error", "Broadcast Succes or Failure"])
@@ -643,6 +667,18 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
                           for _yoda in _projs]
                 
                 del pisfa
+            if save_pole_currents:
+                for k, c in enumerate(pole_currents):
+                    _jp = np.array(c[-len(DM):])
+                    if compress_mat == False:
+                        np.save(
+                            SaveDir + "Jp_" + str(k) + "_" + str(step_count), _jp
+                        )
+                    else:
+                        np.savez_compressed(
+                            SaveDir + "Jp_" + str(k) + "_" + str(step_count), _jp
+                        )
+                    del _jp
             DM = []
             PI_holder = []
             _uno = "t=" + str(np.round(t0, 3))
