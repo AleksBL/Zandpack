@@ -516,9 +516,12 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
                     for elec_count in range(NL):
                         _cur  = np.trace(tmp_PI[:, elec_count, :, :], 
                                          axis1=1, axis2=2)
-                        _cur += np.trace(tmp_PI[:, elec_count, :, :].conj().transpose(0, 2, 1), 
-                                         axis1=1, axis2=2)
-                        currents[elec_count] += [_cur.real/hbar]
+                        ### Change 26.11.2026: remove second trace, just multiply by two
+                        ### _cur += np.trace(tmp_PI[:, elec_count, :, :].conj().transpose(0, 2, 1),
+                        ###                  axis1=1, axis2=2)
+                        ### currents[elec_count] += [_cur.real/hbar]
+                        # current = 2*Re tr(PI) = tr(PI) + tr(PI^dag),
+                        currents[elec_count] += [2 * _cur.real/hbar]
                     if save_PI:
                         PI_holder += [tmp_PI.copy()]
                 _Timer.time(["Calculate Currents", "Sigma EOM"])

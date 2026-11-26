@@ -28,3 +28,6 @@ Also see the issues.txt file to see the issues pulled from GitHub.
 - Any time data code is made that writes data to the harddisk, unless there are some good reason not to, the data should be compressed eg. using the numpy.savez_compressed function or the xz tool the situation allows. 
 - If at any point you are asked to  modify a file / files, there should be a validation stage where whatever new code is validated against the old. Exceptions to this is if there actually is a mistake which needs correction, in which case the user has to be explicitly notified and a before - after bugfix process. Be sure the user is made aware of any bugs / mistakes.  
 - Remember the comments and make sure the code-base is understandable in reasonable time by a human reader. Initial iterations / experimentation of new code can be longer, more ad-hoc, but final versions should have this bullet-point in mind.
+
+### Other
+Make sure you use the tools built in to your harness, in this case the mistral vibe cli tool. (Unless you find evidence to the contrary)
