@@ -541,6 +541,22 @@ if __name__ == "__main__" and options["mode"]== "spectral":
         print(f"rank {rank}, (srank {_slurm_rank}): local {ndone}, global {t+1}/{ntasks}", flush=True)
     win.Free()
     # --- fold locally, then reduce the D-times-smaller folded array --------
+    # DOS from the retarded Green function only:
+    #
+    #     A(E) = -(1/pi) * Im[ (1/D) * sum_m  G^r_mm(E - m*hw) ]
+    #
+    #   G^r_mm(E) = sum_i G^r[(m,i),(m,i)]  = trace of the m-th diagonal
+    #                                         Floquet block, m = -NPHOT..NPHOT
+    #
+    # The extended-zone Floquet Hamiltonian holds D = 2*NPHOT+1 rigidly
+    # shifted copies of the spectrum, so block m sits at E = eps - m*hw.
+    # Summing the blocks at a COMMON energy would give D equally weighted
+    # copies and destroy the sideband weights |J_m|^2; each block must be
+    # shifted back by m*hw first. The 1/D removes the extended-zone
+    # redundancy, so that  integral A(E) dE = nb.
+    #
+    # On this grid m*hw = m*Nsub*dE is an exact integer shift, so the fold
+    # is a pure index shift with no interpolation.
     A_local = np.zeros((nEext, amplN), dtype=complex)
     for j in range(amplN):
         acc = np.zeros(nEext, dtype=complex)
