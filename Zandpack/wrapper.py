@@ -959,6 +959,21 @@ class Control: # Replaces bash scripting
     def read_pole_currents(self):
         """Pole resolved currents, (t, [Jp_0, ..]) with Jp_k of shape (n_t, nk, NX)"""
         return JP([self.working_dir+"/"+self.input.name+'_save'])
+    def read_poles(self):
+        # out = []
+        D   = self.working_dir+"/"+self.input.name + "/Arrays/"
+        # kTa = np.load(D + "kT_i.npy")
+        # mua = np.load(D + "mu_i.npy")
+        #for ia in range(self.get_n_elecs()):
+            # plr  = np.load( D + "Centres_Lorentzian_"+str(ia) + ".npy")
+            # pli  = np.load( D + "Broadening_Lorentzian_"+str(ia) + ".npy")
+            # pl   = plr + 1j*pli
+            # numL =  np.load(D + "num_lorentzians.npy")
+            # pf   = (np.load(D + "Xpp.npy")[0, ia, numL:, 0] - mua[ia])/kTa[ia]
+            # P    = np.hstack([pl, pf])
+            # out.append(P)
+        #    out.append(np.load(D + "Xpp.npy")[0, ia, numL:, 0])
+        return np.load(D + "Xpp.npy")[:, :, :, 0]
     def pickle(self, filename):
         """Saves controller to file"""
         import pickle as pkl

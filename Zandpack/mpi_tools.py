@@ -93,10 +93,14 @@ def combine_pole_currents(dirs, n=2, prefer_full=True, pole_arc=False):
         from there instead. Raw chunks take precedence (prefer_full=True); set
         prefer_full=False to force the archive. If pole_arc=True, the raw
         np.load archive handle is returned instead of (t, [Jp_0, Jp_1, ...]).
+
+        The time axis is taken from the times* chunks when they are still
+        present. compress_currents deletes those and may run before
+        compress_pole_currents, so otherwise the 't' array of Currents.npz[.xz]
+        or PoleCurrents.npz[.xz] is used.
     """
     C = [[] for i in range(n)]
     T = []
-    count = 0
     for d in dirs:
         f = ld(d)
         if "PoleCurrents.npz.xz" in f:
@@ -119,15 +123,40 @@ def combine_pole_currents(dirs, n=2, prefer_full=True, pole_arc=False):
             return arc["t"], [arc["Jp_"+str(i)] for i in range(n)]
 
         f.sort(key=natural_keys)
-        tf = [v for v in ld(d) if 'times' in v]
-        tf.sort(key=natural_keys)
+        _n0 = len(C[0])
         for ff in f:
             L     = int(ff.split('_')[1])
             C[L] += [flexload(d+'/'+ff)]
+        _n_dir = sum(c.shape[0] for c in C[0][_n0:])  # saved steps in this dir
 
-        for ff in tf:
-            T+=[np.load(d+'/'+ff)]
-        count += 1
+        tf = [v for v in ld(d) if 'times' in v]
+        if len(tf) > 0:
+            tf.sort(key=natural_keys)
+            _t_dir = np.hstack([np.load(d+'/'+ff) for ff in tf])
+            # Each directory contributes one surplus times entry (the state
+            # before its first saved step); drop it only when it is there.
+            if len(_t_dir) - _n_dir == 1:
+                _t_dir = _t_dir[:-1]
+        else:
+            # times* may already be archived: compress_currents deletes them and
+            # is free to run before this tool. The time axis is the same for the
+            # currents and for the pole currents, so reuse any archive with a
+            # 't' array.
+            for _name in ("Currents.npz.xz", "Currents.npz",
+                          "PoleCurrents.npz.xz", "PoleCurrents.npz"):
+                if _name in ld(d):
+                    if _name[-3:] == ".xz":
+                        with lzma.open(d+"/"+_name, "rb") as fh:
+                            _t_dir = np.load(io.BytesIO(fh.read()))["t"]
+                    else:
+                        _t_dir = np.load(d+"/"+_name)["t"]
+                    break
+            else:
+                assert 1 == 0, ("No times* chunks and no archive with a 't' "
+                                "array in " + str(d) + ": run "
+                                "compress_pole_currents before "
+                                "compress_currents, or keep the times* files")
+        T += [_t_dir]
     NK, NX = C[0][0].shape[1:]  # (n_t, NK, NX) chunks
     for i in range(n):
         for c in C[i]:
@@ -135,10 +164,8 @@ def combine_pole_currents(dirs, n=2, prefer_full=True, pole_arc=False):
                                              + str(c.shape) + " vs " + str((NK, NX)))
     CC  =  [np.vstack(C[i]) for i in range(n)]
     T   =   np.hstack(T)
-    # Each directory contributes one surplus times entry (the state before its
-    # first saved step), so only drop them when they are really there.
-    if len(T) - len(CC[0]) == count:
-        T = T[:-count]
+    assert len(T) == len(CC[0]), ("Time axis has " + str(len(T)) + " entries "
+                                  "but the pole currents have " + str(len(CC[0])))
     return T, CC
 
 def combine_currents_old(dirs, n=2):
