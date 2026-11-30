@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""
+Created on Wed Nov 30 12.26 2026
+
+@author: aleksander
+
+Program that implements the Tien-Gordon tunneling formula from the 
+TG 1963 paper. 
+
+Tien, P. K., and J. P. Gordon. "Multiphoton process observed in the interaction of microwave fields with the tunneling between superconductor films." Physical Review 129.2 (1963): 647.
+
+Photon-assisted (Tien-Gordon) tunnelling current:
+
+    I ≈ (e/ħ) Σₗ ∫₀^(ħω) (f_L(ε + lħω) − f_R)
+        × Tr_ω[ Ĝʳ K̂_R Ĝᵃ K̂_L ] ρ_R(ε) ρ_L(ε + lħω) dε   [V.1]
+
+    (if the tunnelling region is featureless, G^(r/a)(ε) ≈ const.)
+
+    ≈ c Σₗ ∫ (f_L(ε + lħω) − f_R) ρ_R(ε) ρ_L(ε + lħω) Jₗ²(γ_L) dε [V.2]
+
+    (if ρ_L(ε) ≈ const.)
+
+    ∼ Σₗ I(V = lħω) Jₗ²(γ_L) [V.3]
+
+"""
+
+
+import ctypes
+_me = ctypes.CDLL(None)
+_me.prctl(15, b"tien-gordon", 0, 0, 0)
+import numpy as np
+from scipy.integrate import quad
+from scipy.special import jv
+from Zandpack.Help import TDHelper
+import sys, os
+from mpi4py import MPI
+from Zandpack.td_constants import hbar
+comm       = MPI.COMM_WORLD
+rank, size = comm.Get_rank(), comm.Get_size()
+if rank == 0:
+    print(print_string)
+    print("Returning current in units of e/fs")
+args    = sys.argv[1:]
+options = {"ampl":"0.0,0.5,5",
+           "hw":"0.5,3.0,10",
+           "lead":"0",
+           "NPHOT":"3",
+           "elec_dos":"None",
+           "kT":"0.025",
+           "mu":"0.0,0.0",
+           "out":"tg-current",
+           }
+
+if "--help" in args:
+    for kw in options.keys():
+        print(kw, " : ",options[kw])
+    sys.exit()
+
+for a in args:
+    split = a.replace(' ', '').split('=')
+    options.update({split[0]:split[1]})
+
+hw    = options["hw"].split(",")
+hw1, hw2, hwN = [float(hwi) for hwi in hw]
+hwN   = int(hwN)
+hw    = np.linspace(hw1, hw2, hwN)
+ampl  = options["ampl"].split(",")
+ampl1, ampl2, amplN = [float(ai) for ai in ampl]
+amplN = int(amplN)
+ampl  =  np.linspace(ampl1, ampl2, amplN)
+vdos0 =  np.load(options["elec_dos"].split(",")[0])["DOS"]
+vdos1 =  np.load(options["elec_dos"].split(",")[1])["DOS"]
+edos0 =  np.load(options["elec_dos"].split(",")[0])["E"]
+edos1 =  np.load(options["elec_dos"].split(",")[1])["E"]
+kT    =  float(options["kT"])
+mui   = [float(a) for a  in options["mu"]]
+def fermi(e, mu, kT): return 1.0 / (1.0 + np.exp(np.clip((e - mu) / kT, -400.0, 400.0)))
+def dos0(E): return np.interp(E, edos0, vdos0)
+def dos1(E): return np.interp(E, edos1, vdos1)
+C = np.zeros((hwN, amplN))
+for iw in range(hwN):
+    for iA in range(amplN):
+        ai  = ampl[iA]
+        hwi = hw[iw] 
+        for i in range(-NPHOT,NPHOT+1):
+            def integrand(E):
+                bessq = jv(i, ai / hwi)**2
+                ff    = fermi(E - i * hwi) - fermi(E)
+                if options["lead"]=="1":
+                    ff  *= -1.0
+                if options["lead"]=="0":
+                    dd = dos0(E - i*hw) * dos1(E - i * hw)
+                else:
+                    dd = dos1(E - i*hw) * dos0(E - i * hw)
+                return bessq * ff * dd
+            sE = np.abs(2 * hw)
+            C[iw,iA] += quad(integrand, -sE,      sE    , epsrel=1e-7,epsabs=1e-7)# Main part
+            C[iw,iA] += quad(integrand, -np.inf, -sE    , epsrel=1e-7,epsabs=1e-7)# Lower
+            C[iw,iA] += quad(integrand,  sE,      np.inf, epsrel=1e-7,epsabs=1e-7)# Upper
+outfile = options["out"]
+if ".npz" not in outfile:
+    outfile = outfile + ".npz"
+np.savez_compressed(outfile, cur=C,hw=hw, ampl=ampl)
