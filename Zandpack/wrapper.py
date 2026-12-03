@@ -12,8 +12,10 @@ from copy import deepcopy
 from pickle import load
 from Zandpack.PadeDecomp import Hu_poles, FD_expanded
 from Zandpack.Help import TDHelper
+from Zandpack.wrapper_funcs import  _build_ramp_field
 from textwrap import dedent
 from numba import njit
+
 glob_test = False
 # custom mv uses a replacement for dH/dQ @ dQ(t) in the linearized electron interaction.
 use_custom_mv = False
@@ -169,8 +171,28 @@ class Input:   # Handles the Initial.py file
             put_lob_last: If sometimes if there are some cross-dependencies, it can be useful to set this to true, 
                           which will put the lines from lines_outside_bias further down the Bias.py input script.
             check_H_hermitian: Runs some checks if the H(sigma) produced by the dH function is hermitian. Use for debugging. 
-            dH_field: If set to "simple", a simple ramp between either electrode is chosen. If given a list  [line1, line2, ...], the 
-                      external dependence is defnied through whatever function these lines gives.  
+            dH_field: How the external (ramp) field varies inside the device region, i.e. the shape of the on-site
+                      potential there. Three forms are accepted:
+                        "simple"        Linear ramp from bias(t,0) at the left electrode orbital plane to
+                                        bias(t,1) at the right one. Identical to the knot list "0:@0 1:@1".
+                        "<pos>:<val>    A knot list, e.g. "0:@0 0.3:@0 0.7:0.35 1:@1", giving a piecewise
+                         <pos>:<val>    linear profile: linear between knots, held constant outside the
+                         ..."           outermost ones. A flat region is two equal values, a ramp two
+                                        different ones. pos is the coordinate along the transport direction,
+                                        normalised to 0 (first electrode orbital plane) and 1 (last), or in
+                                        Angstrom if the string is prefixed with "a:". val is a number in eV
+                                        (same units as what bias returns) or @<lead> / @last, meaning
+                                        bias(t, lead). At least two knots with strictly increasing positions
+                                        are required; anything malformed raises ValueError from write_bias
+                                        instead of writing a broken Bias.py.
+                        [line1, ...]    Raw source lines defining ramp_field(r, t) yourself. Each line is
+                                        indented by 4 spaces and inserted inside the rank==0 block, so the
+                                        def line and its indented body must both be supplied.
+                      Whatever the form, the profile reaches the Hamiltonian via TDHelper.approxfield2mat, which
+                      symmetrises it as 0.5*(f_i + f_j)*S and Lowdin transforms it, so the requested shape is
+                      reproduced only up to that midpoint averaging. If Hlp.orb_pos is unavailable (no
+                      pivot_o2a.npy / Positions.npy in the Arrays folder) the whole block is skipped and
+                      ramp_field silently returns 0.0, i.e. no field at all.
         """
         text = "import numpy as np\n"
         text+= "import sisl, os\n"
@@ -214,15 +236,14 @@ class Input:   # Handles the Initial.py file
             text+= "        X = (r - P1).dot(drc); F = bias(t,0) + (bias(t,1) - bias(t,0)) *(X - X0)/(X1 - X0)\n"
             text+= "        return F \n"
         elif isinstance(dH_field, list):
-            snippet = ""
             for _v in dH_field:
-                snippet +="    " + _v
-                if _v[-2:] != "\n":
-                    snippet += "\n"
-            text += snippet
+                for _l in _v.splitlines():
+                    text += "    " + _l + "\n"
+        elif isinstance(dH_field, str):
+            text += _build_ramp_field(dH_field)
         else:
             text += "ERROR: Ramp field function was not defined properly. This plain text will give an error."
-        text+= "else: \n    def ramp_field(r,t): return 0.0\n"
+        text +="else: \n    def ramp_field(r,t): return 0.0\n"
         text +="def Ramp(t): \n"
         text +="    return Hlp.approxfield2mat(t, ramp_field, orthogonal=orth)\n"
         text +="\n"
