@@ -28,18 +28,16 @@ Photon-assisted (Tien-Gordon) tunnelling current:
 import ctypes
 _me = ctypes.CDLL(None)
 _me.prctl(15, b"tien-gordon", 0, 0, 0)
-import numpy as np
+import numpy as np, sys
 from scipy.integrate import quad
 from scipy.special import jv
-from Zandpack.Help import TDHelper
-import sys, os
 from mpi4py import MPI
-from Zandpack.td_constants import hbar
+import sisl
+from tqdm import tqdm
+
 comm       = MPI.COMM_WORLD
 rank, size = comm.Get_rank(), comm.Get_size()
-if rank == 0:
-    print(print_string)
-    print("Returning current in units of e/fs")
+
 args    = sys.argv[1:]
 options = {"ampl":"0.0,0.5,5",
            "hw":"0.5,3.0,10",
@@ -49,6 +47,7 @@ options = {"ampl":"0.0,0.5,5",
            "kT":"0.025",
            "mu":"0.0,0.0",
            "out":"tg-current",
+           "eta":"1e-2",
            }
 
 if "--help" in args:
@@ -68,36 +67,146 @@ ampl  = options["ampl"].split(",")
 ampl1, ampl2, amplN = [float(ai) for ai in ampl]
 amplN = int(amplN)
 ampl  =  np.linspace(ampl1, ampl2, amplN)
-vdos0 =  np.load(options["elec_dos"].split(",")[0])["DOS"]
-vdos1 =  np.load(options["elec_dos"].split(",")[1])["DOS"]
-edos0 =  np.load(options["elec_dos"].split(",")[0])["E"]
-edos1 =  np.load(options["elec_dos"].split(",")[1])["E"]
+n0, n1 = options["elec_dos"].split(",")
+NPHOT = int(options["NPHOT"])
+if ".npz" in n0:
+    vdos0 =  np.load(n0)["DOS"]
+    edos0 =  np.load(n0)["E"]
+    def dos0(E): return np.interp(E.real, edos0, vdos0)
+elif ".TSHS" in options["elec_dos"].split(",")[0]:
+    H0  = sisl.get_sile(n0).read_hamiltonian()
+    SE0 = sisl.physics.RecursiveSI(H0, "-A")
+    H00 = H0.copy()
+    H00.set_nsc((1,1,1))
+    Hk0 = H00.Hk().toarray()
+    Sk0 = H00.Sk().toarray()
+    def dos0(E):
+        if np.array(E).ndim<1:
+            out = Sk0*E 
+            out -= Hk0
+            out -= SE0.self_energy(E)
+            gs = np.linalg.inv(out)
+            return -1/np.pi*np.trace(gs).imag
+        elif np.array(E).ndim==1:
+            _E  = np.array(E)
+            out = np.zeros(_E.shape)
+            for i in range(_E.shape[0]):
+                out[i] = dos0(_E[i])
+            return out
+if ".npz" in n1:
+    vdos1 =  np.load(n1)["DOS"]
+    edos1 =  np.load(n1)["E"]
+    def dos1(E): return np.interp(E.real, edos1, vdos1)
+else:
+    H1  = sisl.get_sile(n1).read_hamiltonian()
+    SE1 = sisl.physics.RecursiveSI(H1, "+A")
+    H10 = H1.copy()
+    H10.set_nsc((1,1,1))
+    Hk1 = H10.Hk().toarray()
+    Sk1 = H10.Sk().toarray()
+    def dos1(E):
+        if np.array(E).ndim<1:
+            out = Sk1*E 
+            out -= Hk1
+            out -= SE1.self_energy(E)
+            gs = np.linalg.inv(out)
+            return -1/np.pi*np.trace(gs).imag
+        elif np.array(E).ndim==1:
+            _E  = np.array(E)
+            out = np.zeros(_E.shape)
+            for i in range(_E.shape[0]):
+                out[i] = dos1(_E[i])
+            return out
+
 kT    =  float(options["kT"])
-mui   = [float(a) for a  in options["mu"]]
+mui   = [float(a) for a  in options["mu"].split(",")]
 def fermi(e, mu, kT): return 1.0 / (1.0 + np.exp(np.clip((e - mu) / kT, -400.0, 400.0)))
-def dos0(E): return np.interp(E, edos0, vdos0)
-def dos1(E): return np.interp(E, edos1, vdos1)
+
 C = np.zeros((hwN, amplN))
-for iw in range(hwN):
-    for iA in range(amplN):
-        ai  = ampl[iA]
-        hwi = hw[iw] 
-        for i in range(-NPHOT,NPHOT+1):
-            def integrand(E):
-                bessq = jv(i, ai / hwi)**2
-                ff    = fermi(E - i * hwi) - fermi(E)
-                if options["lead"]=="1":
-                    ff  *= -1.0
-                if options["lead"]=="0":
-                    dd = dos0(E - i*hw) * dos1(E - i * hw)
-                else:
-                    dd = dos1(E - i*hw) * dos0(E - i * hw)
-                return bessq * ff * dd
-            sE = np.abs(2 * hw)
-            C[iw,iA] += quad(integrand, -sE,      sE    , epsrel=1e-7,epsabs=1e-7)# Main part
-            C[iw,iA] += quad(integrand, -np.inf, -sE    , epsrel=1e-7,epsabs=1e-7)# Lower
-            C[iw,iA] += quad(integrand,  sE,      np.inf, epsrel=1e-7,epsabs=1e-7)# Upper
+E = np.zeros((hwN, amplN))
+
+_eta = float(options["eta"]) * 1j
+def tg_point(iw, iA):
+    """Tien-Gordon current and integration error at the grid point (hw[iw], ampl[iA]).
+
+    Sums the photon side bands n = -NPHOT ... NPHOT. Each side band is
+    integrated with quad in three pieces: the main window |E| <= 2.1*hw and
+    the lower / upper tails. Returns (current, error).
+    """
+    ai, hwi = ampl[iA], hw[iw]
+    cur, err = 0.0, 0.0
+    for n in range(-NPHOT, NPHOT+1):
+        bessq = jv(n, ai / hwi)**2
+        def integrand(E):
+            ff = fermi(E - n * hwi, 0.0, kT) - fermi(E, 0.0, kT)
+            if options["lead"] == "1":
+                ff *= -1.0
+            if options["lead"] == "0":
+                dd = dos0(E - n*hwi + _eta) * dos1(E - n*hwi + _eta)
+            else:
+                dd = dos1(E - n*hwi + _eta) * dos0(E - n*hwi + _eta)
+            return bessq * ff * dd
+        sE = np.abs(2.1 * hwi)
+        for lo, hi in ((-sE, sE), (-np.inf, -sE), (sE, np.inf)):
+            # main part, lower tail, upper tail
+            res = quad(integrand, lo, hi, epsrel=1e-5, epsabs=1e-5)
+            cur += res[0]
+            err += res[1]
+    return cur, err
+
+
+# ---------------------------------------------------------------------------
+# Parallel loop over the (hw, ampl) grid, in the same spirit as viljas-cuevas:
+# the grid points are flattened into a task list, and the ranks claim the next
+# free task from an atomic counter living on rank 0. The cost of a single grid
+# point varies strongly with hw and ampl, so dynamic claiming balances the load
+# much better than a static np.array_split of the grid.
+# ---------------------------------------------------------------------------
+_slurm_rank = int(options.get("slurm_array_rank", "0"))
+_slurm_size = int(options.get("slurm_array_size", "1"))
+IJ = np.array([(iw, iA) for iw in range(hwN) for iA in range(amplN)])
+if _slurm_size > 1:
+    # Further round-robin-like distribution between the outer (slurm array) ranks
+    IJ = np.array_split(IJ, _slurm_size)[_slurm_rank]
+ntasks = len(IJ)
+# --- shared task counter on rank 0 -----------------------------------------
+if rank == 0:
+    counter = np.zeros(1, dtype=np.int64)
+    win = MPI.Win.Create(counter, disp_unit=8, comm=comm)
+else:
+    win = MPI.Win.Create(None, comm=comm)
+_one, _got = np.ones(1, dtype=np.int64), np.zeros(1, dtype=np.int64)
+def next_task():
+    """Atomically claim the next task index. Returns ntasks when exhausted."""
+    win.Lock(0, MPI.LOCK_SHARED)
+    win.Fetch_and_op(_one, _got, 0, 0, op=MPI.SUM)
+    win.Unlock(0)
+    return int(_got[0])
+# --- work loop -------------------------------------------------------------
+pbar = tqdm(total=ntasks, desc="rank " + str(rank), position=rank)
+while True:
+    t = next_task()
+    if t >= ntasks:
+        break
+    iw, iA = IJ[t]
+    C[iw, iA], E[iw, iA] = tg_point(iw, iA)
+    pbar.update(1)
+pbar.close()
+win.Free()
+# --- collect: reduce the partial grids onto rank 0 -------------------------
+tot_C = np.zeros_like(C) if rank == 0 else None
+tot_E = np.zeros_like(E) if rank == 0 else None
+comm.Reduce(C, tot_C, op=MPI.SUM, root=0)
+comm.Reduce(E, tot_E, op=MPI.SUM, root=0)
 outfile = options["out"]
 if ".npz" not in outfile:
     outfile = outfile + ".npz"
-np.savez_compressed(outfile, cur=C,hw=hw, ampl=ampl)
+if rank == 0:
+    if _slurm_size == 1:
+        np.savez_compressed(outfile, cur=tot_C, hw=hw, ampl=ampl, err=tot_E)
+    else:
+        np.savez_compressed("slurm_" + str(_slurm_rank) + "-" + str(_slurm_size) + "_" + outfile,
+                            cur=tot_C, hw=hw, ampl=ampl, err=tot_E)
+    import matplotlib.pyplot as plt
+    plt.matshow(tot_C)
+    plt.show()
