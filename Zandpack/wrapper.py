@@ -139,7 +139,7 @@ class Input:   # Handles the Initial.py file
                    hook = None, use_lin=False, dm_diff_tol = None, 
                    lines_inside_bias= None,
                    lines_outside_bias=None, put_lob_last=False, 
-                   check_H_hermitian=False):
+                   check_H_hermitian=False, dH_field="simple"):
         if dm_diff_tol is None:
             try:
                 dm_diff_tol = float(os.environ["ZP_DMDIFFTOL"])
@@ -169,7 +169,8 @@ class Input:   # Handles the Initial.py file
             put_lob_last: If sometimes if there are some cross-dependencies, it can be useful to set this to true, 
                           which will put the lines from lines_outside_bias further down the Bias.py input script.
             check_H_hermitian: Runs some checks if the H(sigma) produced by the dH function is hermitian. Use for debugging. 
-            
+            dH_field: If set to "simple", a simple ramp between either electrode is chosen. If given a list  [line1, line2, ...], the 
+                      external dependence is defnied through whatever function these lines gives.  
         """
         text = "import numpy as np\n"
         text+= "import sisl, os\n"
@@ -207,10 +208,20 @@ class Input:   # Handles the Initial.py file
         text+= "    drc= P2 - P1; drc *= 1/np.linalg.norm(drc)\n"
         text+= "    Po = (Hlp.orb_pos - P1).dot(drc) \n"
         text+= "    X0 = Po.min(); X1 = Po.max()\n"
-        text+= "    def ramp_field(r,t):\n"
-        text+= "        # Modify this at will. \n        # this is a crude 2E version \n"
-        text+= "        X = (r - P1).dot(drc); F = bias(t,0) + (bias(t,1) - bias(t,0)) *(X - X0)/(X1 - X0)\n"
-        text+= "        return F \n"
+        if dH_field=="simple":
+            text+= "    def ramp_field(r,t):\n"
+            text+= "        # Modify this at will. \n        # this is a crude 2E version \n"
+            text+= "        X = (r - P1).dot(drc); F = bias(t,0) + (bias(t,1) - bias(t,0)) *(X - X0)/(X1 - X0)\n"
+            text+= "        return F \n"
+        elif isinstance(dH_field, list):
+            snippet = ""
+            for _v in dH_field:
+                snippet +="    " + _v
+                if _v[-2:] != "\n":
+                    snippet += "\n"
+            text += snippet
+        else:
+            text += "ERROR: Ramp field function was not defined properly. This plain text will give an error."
         text+= "else: \n    def ramp_field(r,t): return 0.0\n"
         text +="def Ramp(t): \n"
         text +="    return Hlp.approxfield2mat(t, ramp_field, orthogonal=orth)\n"
