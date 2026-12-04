@@ -353,7 +353,7 @@ class Input:   # Handles the Initial.py file
                 text+="lin_dh = Linear(\"Lin_DFTB.npz\", rank, S_ee)\n"
                 text+="if rank == 0:\n"
                 text+="    assert lin_dh.FileNotFound == False\n"
-                text+="    assert np.abs(lin_dh.dm0-sigO2NO(Hlp.DM0)).max() < "+str(dm_diff_tol)+"\n"
+                text+="    assert np.abs(lin_dh.dm0-sigO2NO(Hlp.DM0)).max() < "+str(dm_diff_tol)+", \"Error: \"+str(np.abs(lin_dh.dm0-sigO2NO(Hlp.DM0)).max())\n"
                 text+="    if np.abs(lin_dh.dm0-sigO2NO(Hlp.DM0)).max() > 1e-7:\n"
                 text+="        print(\"It seems the DM changed since you linearized the Hamiltonian?\")\n"
                 text+="ldH = lin_dh.linearized_H\n"

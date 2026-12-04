@@ -681,6 +681,7 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
                     del _jp
             DM = []
             PI_holder = []
+            ## Start of making the string for printing.
             _uno = "t=" + str(np.round(t0, 3))
             if len(_uno)<9:
                 _uno += ' '*( 9- len(_uno) )
@@ -735,6 +736,7 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
                     + _the_print_string[9:])
                 CHUNK_STRING += _the_print_string
             print(CHUNK_STRING)
+            # End of printing.
             _Timer.time(["Print out"])
             
         _Timer.time(["Full Save"], skip_next=[True])

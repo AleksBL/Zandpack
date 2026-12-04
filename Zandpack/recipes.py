@@ -105,6 +105,7 @@ def const_bias_and_sine(ControlInstance,
                         n_workers = 1, 
                         i_worker = 0,
                         nozand_kwargs={},
+                        dH_field = "simple",
                         ):
     """
     Function for running a series of calculations with a bias function as
@@ -184,7 +185,8 @@ def const_bias_and_sine(ControlInstance,
                     C.write_bias(bias=inspect.getsource(bias), hook=C.hook, 
                                  more_imports=more_imports, dm_diff_tol = 1.0,
                                  lines_inside_bias = lines_inside_bias,
-                                 lines_outside_bias = lines_outside_bias,)
+                                 lines_outside_bias = lines_outside_bias,
+                                 dH_field=dH_field)
                     C.write_initial()
                     C.run_scf(DM_randomness=0.0, write_dm_every=10, weight=0.1,
                               DM_start_file="UseThisDM.npy",
@@ -223,7 +225,8 @@ def const_bias_and_sine(ControlInstance,
                     C.write_bias(bias=bias, hook=C.hook, 
                                  more_imports=more_imports, dm_diff_tol = 1.0,
                                  lines_inside_bias = lines_inside_bias,
-                                 lines_outside_bias = lines_outside_bias,)
+                                 lines_outside_bias = lines_outside_bias,
+                                 dH_field=dH_field)
                     C.write_initial()
                     C.run_nozand(mpi, **nozand_kwargs)
                 else:
@@ -232,7 +235,8 @@ def const_bias_and_sine(ControlInstance,
                     C.write_bias(bias=bias, hook=C.hook, 
                                  more_imports=more_imports, dm_diff_tol = 1.0,
                                  lines_inside_bias = lines_inside_bias,
-                                 lines_outside_bias = lines_outside_bias,)
+                                 lines_outside_bias = lines_outside_bias,
+                                 dH_field=dH_field)
                     C.write_initial()
                     C.run_zand(mpi)
                 C.archive_calculation(outname)
