@@ -39,14 +39,14 @@ from Zandpack.mpi_funcs import (_multiply,
                                 step_fourth_zgemv, MM, make_tril_zero,)
 from Zandpack.docstrings import DocString_MPI_implementationNO as docstring
 from Zandpack.mpi_timer import TimeBot
-from Zandpack.banded_matrix_funcs import bandedmatmat
 from Zandpack.Loader import fleximport, flexload
-options = {"initial_file": "Initial.py",
-           "bias_file"   : "Bias.py",
-           "out_dir"     : "None",
-           "sigma_start" : "None",
-           "psi_start"   : "None",
-           "omg_start"   : "None",
+options = {"initial_file"   : "Initial.py",
+           "bias_file"      : "Bias.py",
+           "out_dir"        : "None",
+           "sigma_start"    : "None",
+           "psi_start"      : "None",
+           "omg_start"      : "None",
+           "bandedmatmat"   : "True",
           }
 
 SourceCode = inspect.getsource
@@ -58,6 +58,7 @@ if "--help" in args:
         print(_kw, ": ", options[_kw])
     del _kw
     print("Please note that the files specified as init_file and bias_file contains most of the input parameters and need special care. ")
+    print("Use ZP_BAN_AI_BANDEDMATMAT envvar to now allow the AI-generated bandedmatmat function.")
     sys.exit()
 
 original_folder = os.getcwd()
@@ -84,17 +85,15 @@ else:
     print("Error: Specify the absolute path to the working directory (Dir=$PWD is the easiest way)")
     assert 1 == 0, "Add Dir=$PWD " 
 
-
 for a in args:
     split = a.replace(' ', '').split('=')
     options.update({split[0]:split[1]})
+# The banded-mat function import, togglable. 
 
 _init_f = options.get('initial_file', 'Initial.py') 
 _bias_f = options.get('bias_file',    'Bias.py')
 fleximport('Initial', _init_f)
 fleximport('Bias',    _bias_f)
-
-
 # Initial Handling of keywords given
 from Initial import Arrs as D
 from Initial import (
@@ -145,13 +144,30 @@ nax = np.newaxis
 DT  = np.complex128
 mpi_dtype_size = MPI.DOUBLE_COMPLEX.Get_size() # complex128 datatype
 
+ai_bandedmatmat_ban = "ZP_BAN_AI_BANDEDMATMAT" in os.environ
+if options["bandedmatmat"].lower()=="ai" and ai_bandedmatmat_ban==False:
+    # AI implementation. 
+    if rank == 0:
+        print("Using the AI implementation of the bandedmatmat function!")
+    from Zandpack.AI_code.ai_banded_matmat.better_banded_matmat import  bandedmatmat
+elif options["bandedmatmat"].lower()=="true":
+    if rank == 0:
+        print("Using the no-AI implementation of the bandedmatmat function!")
+    # Old implementation
+    from Zandpack.banded_matrix_funcs import bandedmatmat
+else:
+    if rank == 0:
+        print("Using standard matmul for the bandedmatmat function! (meaning just np.matmul)")
+    # Simple fall-back.
+    def bandedmatmat(M, K, out, min_nb, skip_bw):
+        """ Simple numpy matmul, no use of bandedness for input matrices."""
+        np.matmul(M, K, out=out)
+
 def CZ(s):
     return np.zeros(s, dtype=DT)
 def str_sign(numb):
-    if np.sign(numb)>= 0.0:
-        return '+'
-    else:
-        return '-'
+    if np.sign(numb)>= 0.0: return '+'
+    else:                   return '-'
 
 def PI_np(psi_a, ixi, nonzero_idx=None):
     """ 

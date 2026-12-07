@@ -1,0 +1,42 @@
+1. values do not matter: symmetric band, non-Hermitian values
+   band 1-1: |M - M^H|max =   5.93 (not Hermitian), rel.err = 1.9e-16  -> ok
+   band 3-3: |M - M^H|max =   5.62 (not Hermitian), rel.err = 2.3e-16  -> ok
+   band 10-10: |M - M^H|max =   5.31 (not Hermitian), rel.err = 4.3e-16  -> ok
+
+2. Hermitian values: the band is symmetric by construction
+   band 1-1: measured lower/upper = 1/1, rel.err = 1.8e-16  -> ok
+   band 3-3: measured lower/upper = 3/3, rel.err = 2.6e-16  -> ok
+   band 10-10: measured lower/upper = 10/10, rel.err = 2.7e-16  -> ok
+
+3. the fix is the band line, not the values: max(lower, upper) and a zero guard
+   band 2-12: patched original rel.err = 0.0e+00  -> ok
+   band 12-2: patched original rel.err = 0.0e+00  -> ok
+   band 10-11: patched original rel.err = 0.0e+00  -> ok
+   band 0-0: patched original rel.err = 0.0e+00  -> ok
+   band 3-9: patched original rel.err = 2.8e-16  -> ok
+
+4. asymmetric band: failure boundary is upper > block width, NOT Hermiticity (NO=120)
+   lower upper blocks  width    rel.err  verdict
+       2     2     60    2.0    2.0e-16  ok
+       2     3     60    2.0    6.9e-01  WRONG  <- upper > width
+       2     4     60    2.0    6.7e-01  WRONG  <- upper > width
+       2     6     60    2.0    6.8e-01  WRONG  <- upper > width
+       2     8     60    2.0    8.0e-01  WRONG  <- upper > width
+       3     3     40    3.0    3.4e-16  ok
+       3     4     40    3.0    4.6e-01  WRONG  <- upper > width
+       3     5     40    3.0    4.4e-01  WRONG  <- upper > width
+       3     6     40    3.0    5.3e-01  WRONG  <- upper > width
+       3     9     40    3.0    7.1e-01  WRONG  <- upper > width
+       3    12     40    3.0    7.9e-01  WRONG  <- upper > width
+       5     5     24    5.0    3.2e-16  ok
+       5     6     24    5.0    3.7e-01  WRONG  <- upper > width
+       5     7     24    5.0    4.3e-01  WRONG  <- upper > width
+       5    10     24    5.0    5.8e-01  WRONG  <- upper > width
+       5    15     24    5.0    7.1e-01  WRONG  <- upper > width
+       5    20     24    5.0    8.0e-01  WRONG  <- upper > width
+      10    10     12   10.0    4.6e-16  ok
+      10    11     12   10.0    2.4e-01  WRONG  <- upper > width
+      10    12     12   10.0    3.5e-01  WRONG  <- upper > width
+      10    20     12   10.0    5.1e-01  WRONG  <- upper > width
+      10    30     12   10.0    6.3e-01  WRONG  <- upper > width
+      10    40     12   10.0    6.1e-01  WRONG  <- upper > width

@@ -1,0 +1,99 @@
+benchmarking 34 cases: NO=[50, 100, 150, 300, 600, 1000], bands=[(0, 0), (1, 1), (3, 3), (10, 10), (30, 30), (100, 100)]
+values are median microseconds per call
+
+   NO    band  blk      numpy   zandpack     better  better_bwbetter_model   band_sum    blocked   z/bw  regret  plan
+   50 0-0       7       18.7       26.7       15.2        6.7        6.3        3.6       12.7   3.99    1.85  band_sum:0
+   50 1-1       7       20.1      392.6       25.6       16.7       19.1       16.1       13.5  23.46    1.24  blocked:8
+   50 3-3       7       19.5      153.1       26.3       18.1       23.1       38.4       15.3   8.44    1.18  blocked:12
+   50 10-10      3       19.4       69.8       30.5       22.4       22.7      115.9       18.1   3.12    1.24  plain:0
+   50 30-30      1       19.2       24.5       29.3       22.4       22.4          -          -   1.09    1.17  plain:0
+  100 0-0      13      136.3      152.5       28.5       11.9       11.7        8.9       34.5  12.80    1.34  band_sum:0
+  100 1-1      13      137.0      812.2       57.3       40.7       40.6       37.6       38.2  19.95    1.08  band_sum:0
+  100 3-3      13      137.7      331.7       68.0       51.2       49.5       93.1       45.6   6.48    1.12  blocked:12
+  100 10-10      5      137.9      175.2       84.0       70.6       73.4      276.6       65.9   2.48    1.07  blocked:20
+  100 30-30      2      139.3      149.4      154.5      142.7      141.2          -          -   1.05    1.02  plain:0
+  150 0-0      19      443.4      474.3       49.8       20.6       20.3       17.6       65.6  23.06    1.17  band_sum:0
+  150 1-1      19      450.0     1247.4      108.1       76.0       76.9       73.2       74.3  16.42    1.04  band_sum:0
+  150 3-3      19      447.1      535.7      132.6       95.8       94.1      183.3       93.5   5.59    1.02  blocked:8
+  150 10-10      8      440.7      330.0      176.2      148.5      162.0      561.7      145.1   2.22    1.02  blocked:20
+  150 30-30      3      456.9      380.5      284.6      262.5      448.1     1570.0      289.5   1.45    1.00  blocked:30
+  150 100-100     1      448.7      455.1      461.2      449.0      455.1          -          -   1.01    1.00  plain:0
+  300 0-0      38     3515.5     3650.7      190.7       91.7       90.7       86.4      230.5  39.81    1.06  band_sum:0
+  300 1-1      38     3607.6     2640.1      365.8      285.3      371.0      369.9      263.2   9.25    1.08  blocked:8
+  300 3-3      38     3595.2     1314.6      434.0      340.1      350.4     1076.4      329.8   3.87    1.03  blocked:8
+  300 10-10     15     3524.6      986.9      699.9      571.4      573.2     2892.9      608.7   1.73    1.00  blocked:10
+  300 30-30      5     3582.8     1512.0     1226.3     1142.4     1410.6     7773.9     1426.6   1.32    1.00  blocked:30
+  300 100-100     2     3641.0     3753.6     3702.0     3648.3     3694.5          -          -   1.03    1.00  plain:0
+  600 0-0      75    28651.2    30105.7      980.0      379.2      390.8      371.1      904.4  79.39    1.02  band_sum:0
+  600 1-1      75    29000.5     6569.1     1548.6     1033.5     1023.0     2088.6     1016.0   6.36    1.02  blocked:8
+  600 3-3      75    29217.6     4060.6     1828.8     1311.8     1322.1     5758.0     1313.4   3.10    1.00  blocked:8
+  600 10-10     30    29171.2     4043.9     2764.9     2280.8     2273.2    15116.1     2503.0   1.77    1.00  blocked:10
+  600 30-30     10    29395.0     6760.5     6582.1     6155.1     6054.2    43210.3     6111.3   1.10    1.02  blocked:60
+  600 100-100     3    29738.5    16374.2    14125.4    13807.1    13826.0          -    16806.3   1.19    1.00  blocked:100
+ 1000 0-0      96   134216.6   140624.1     3359.3     1665.2     1638.4     1569.6     3308.1  84.45    1.06  band_sum:0
+ 1000 1-1      96   135129.7    13197.0     4996.4     3987.8     3555.3     7406.3     3476.5   3.31    1.15  blocked:8
+ 1000 3-3      96   135315.0    10523.2     5907.0     4258.8     4407.3    18187.1     4276.0   2.47    1.00  blocked:8
+ 1000 10-10     50   135011.6    11170.5     8277.4     6916.8     6909.5    55621.0     7550.1   1.61    1.00  blocked:10
+ 1000 30-30     17   135955.2    19753.5    19805.8    18852.3    18406.1   160153.8    18442.1   1.05    1.02  blocked:60
+ 1000 100-100     5   137667.3    47101.4    43306.9    41869.1    41420.2          -    51814.7   1.12    1.01  blocked:100
+
+  dispatch vs per-case oracle: median 1.02x, worst 1.85x over 34 cases
+
+  speedup of 'better_bw' over 'zandpack' (1.0 = parity)
+    worst:  1.01x  NO=150 band 100-100
+    worst:  1.03x  NO=300 band 100-100
+    best : 84.45x  NO=1000 band 0-0
+    best : 79.39x  NO=600 band 0-0
+    best : 39.81x  NO=300 band 0-0
+    median 3.11x, geometric mean 4.18x over 34 cases
+
+  speedup of 'better' over 'zandpack' (1.0 = parity)
+    worst:  0.84x  NO=50 band 30-30
+    worst:  0.97x  NO=100 band 30-30
+    best : 41.86x  NO=1000 band 0-0
+    best : 30.72x  NO=600 band 0-0
+    best : 19.15x  NO=300 band 0-0
+    median 2.15x, geometric mean 3.04x over 34 cases
+
+  speedup of 'better_model' over 'zandpack' (1.0 = parity)
+    worst:  0.85x  NO=150 band 30-30
+    worst:  1.00x  NO=150 band 100-100
+    best : 85.83x  NO=1000 band 0-0
+    best : 77.03x  NO=600 band 0-0
+    best : 40.25x  NO=300 band 0-0
+    median 3.07x, geometric mean 4.02x over 34 cases
+
+  all kernels matched np.matmul within tolerance
+
+  extra cases: asymmetric bands, complex64, batched (NK=2)
+    numpy        NO= 120 band 2-12 complex128 NK=1  rel.err=0.00e+00  ok
+    zandpack     NO= 120 band 2-12 complex128 NK=1  rel.err=8.49e-01  WRONG
+    better       NO= 120 band 2-12 complex128 NK=1  rel.err=0.00e+00  ok
+    better_bw    NO= 120 band 2-12 complex128 NK=1  rel.err=0.00e+00  ok
+    better_model NO= 120 band 2-12 complex128 NK=1  rel.err=0.00e+00  ok
+    band_sum     NO= 120 band 2-12 complex128 NK=1  rel.err=5.66e-16  ok
+    blocked      NO= 120 band 2-12 complex128 NK=1  rel.err=5.66e-16  ok
+    numpy        NO= 120 band 12-2 complex128 NK=1  rel.err=0.00e+00  ok
+    zandpack     NO= 120 band 12-2 complex128 NK=1  rel.err=0.00e+00  ok
+    better       NO= 120 band 12-2 complex128 NK=1  rel.err=0.00e+00  ok
+    better_bw    NO= 120 band 12-2 complex128 NK=1  rel.err=0.00e+00  ok
+    better_model NO= 120 band 12-2 complex128 NK=1  rel.err=0.00e+00  ok
+    band_sum     NO= 120 band 12-2 complex128 NK=1  rel.err=4.49e-16  ok
+    blocked      NO= 120 band 12-2 complex128 NK=1  rel.err=5.97e-16  ok
+    numpy        NO= 150 band 1-1 complex64  NK=2  rel.err=0.00e+00  ok
+    zandpack     NO= 150 band 1-1 complex64  NK=2  rel.err=1.13e-07  ok
+    better       NO= 150 band 1-1 complex64  NK=2  rel.err=1.12e-07  ok
+    better_bw    NO= 150 band 1-1 complex64  NK=2  rel.err=1.12e-07  ok
+    better_model NO= 150 band 1-1 complex64  NK=2  rel.err=1.13e-07  ok
+    band_sum     NO= 150 band 1-1 complex64  NK=2  rel.err=1.13e-07  ok
+    blocked      NO= 150 band 1-1 complex64  NK=2  rel.err=1.12e-07  ok
+    numpy        NO= 150 band 10-10 complex128 NK=2  rel.err=0.00e+00  ok
+    zandpack     NO= 150 band 10-10 complex128 NK=2  rel.err=4.44e-16  ok
+    better       NO= 150 band 10-10 complex128 NK=2  rel.err=4.44e-16  ok
+    better_bw    NO= 150 band 10-10 complex128 NK=2  rel.err=4.44e-16  ok
+    better_model NO= 150 band 10-10 complex128 NK=2  rel.err=4.44e-16  ok
+    band_sum     NO= 150 band 10-10 complex128 NK=2  rel.err=6.56e-16  ok
+    blocked      NO= 150 band 10-10 complex128 NK=2  rel.err=3.24e-16  ok
+
+  written: /home/aleks/Skrivebord/Code/PythonModules/Zandpack/testing/performance/nozand/bandedmat_bench/results/bench.csv, /home/aleks/Skrivebord/Code/PythonModules/Zandpack/testing/performance/nozand/bandedmat_bench/results/bench.npz
+  figure: /home/aleks/Skrivebord/Code/PythonModules/Zandpack/testing/performance/nozand/bandedmat_bench/results/speedup_heatmap.png

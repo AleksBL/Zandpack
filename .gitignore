@@ -21,6 +21,7 @@ Zandpack/AI_code/__pycache__/
 Zandpack/AI_code/FittingRoutine/__pycache__/
 Zandpack/AI_code/FittingRoutine/*.bak
 Zandpack/testing.tar.xz
+Zandpack/testing/performance/
 get_issues.sh
 issues.txt
 issues.json
