@@ -296,3 +296,24 @@ def transform_vec_vT(vec, T):
             for i3 in range(vec.shape[2]):
                 for i4 in range(vec.shape[3]):
                     vec[i1, i2, i3, i4, :] = vec[i1, i2, i3, i4, :] @ T[i1]
+
+
+
+@njit(fastmath=config.FASTMATH)          # boundscheck=True while developing
+def gather_A4_nb(g, out, k_idx, xi_idx, hh, tile):
+    nk = k_idx.size                      # NOT g.shape[0]: g may hold more k than out
+    npole = g.shape[1]
+    nxi = xi_idx.size
+    Ti, Tp = tile.shape
+    for k in range(nk):
+        kk = k_idx[k]                    # hoisted: one scalar load per k
+        for i0 in range(0, nxi, Ti):
+            i1 = min(i0 + Ti, nxi)
+            for p0 in range(0, npole, Tp):
+                p1 = min(p0 + Tp, npole)
+                for p in range(p0, p1):
+                    for i in range(i0, i1):
+                        tile[i - i0, p - p0] = g[kk, p, xi_idx[i]]
+                for i in range(i0, i1):
+                    for p in range(p0, p1):
+                        out[k, i, p] = hh * tile[i - i0, p - p0]

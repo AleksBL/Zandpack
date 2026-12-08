@@ -37,7 +37,7 @@ from Zandpack.mpi_funcs import (_multiply,
                                 OuterSubtraction_hard_opti_V2_NOADD_fpole_opti,
                                 nullify_omg_part, DM_other_mat_analysis,
                                 step_fourth_zgemv, MM, make_tril_zero,
-                                transform_vec_Tv, transform_vec_vT)
+                                transform_vec_Tv, transform_vec_vT, gather_A4_nb)
 from Zandpack.docstrings import DocString_MPI_implementationNO as docstring
 from Zandpack.mpi_timer import TimeBot
 from Zandpack.Loader import fleximport, flexload
@@ -1048,6 +1048,8 @@ def Worker(role_info):
     if np.mod(rank,2) == 0:
         calc_what_deriv_list = [0,1]
     h_ts = (0.0, 0.0)
+    _a4_tile = CZ((64, 64))
+    assert global_psi.shape[0] >= len(k_idx)
     while True:
         Step_Fourth = 0
         _Timer.reset()
@@ -1211,10 +1213,14 @@ def Worker(role_info):
                                     )
                         if loc_poles_only_fermi==False:
                             # if only fermi poles, this term is zero.
-                            alligned_arr_4[:, :, :] = global_psi[k_idx].reshape(
-                                nk, NL * NX * NOT, NO
-                            ).transpose((0, 2, 1))[:, orbidx_xi_nonzero, :]
-                            alligned_arr_4 *= h
+                            #alligned_arr_4[:, :, :] = global_psi[k_idx].reshape(
+                            #    nk, NL * NX * NOT, NO
+                            #).transpose((0, 2, 1))[:, orbidx_xi_nonzero, :]
+                            #alligned_arr_4 *= h
+                            assert alligned_arr_4.shape[0] == len(k_idx)
+                            gather_A4_nb(global_psi.reshape(NK, NL * NX * NOT, NO),
+                                         alligned_arr_4.reshape(nk, len(orbidx_xi_nonzero), NL * NX * NOT),
+                                         k_idx, orbidx_xi_nonzero, h, _a4_tile)
                             MM(alligned_arr_3_v2, 
                                alligned_arr_4, 
                                alloc_omg_4_v2.reshape(nk, nl * _nlrz_loc * neig, NL * NX * NOT)
