@@ -1,4 +1,5 @@
 Zandpack.egg-info/
+__pycache__/
 INSTALL_LOG.txt
 Zandpack/examples/nb_tutorial_old/
 Zandpack/__pycache__/
