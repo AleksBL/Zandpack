@@ -36,10 +36,12 @@ from Zandpack.mpi_funcs import (_multiply,
                                 OuterSubtraction_hard_opti_V2_Add_fpole_opti,
                                 OuterSubtraction_hard_opti_V2_NOADD_fpole_opti,
                                 nullify_omg_part, DM_other_mat_analysis,
-                                step_fourth_zgemv, MM, make_tril_zero,)
+                                step_fourth_zgemv, MM, make_tril_zero,
+                                transform_vec_Tv, transform_vec_vT)
 from Zandpack.docstrings import DocString_MPI_implementationNO as docstring
 from Zandpack.mpi_timer import TimeBot
 from Zandpack.Loader import fleximport, flexload
+
 options = {"initial_file"   : "Initial.py",
            "bias_file"      : "Bias.py",
            "out_dir"        : "None",
@@ -218,74 +220,37 @@ _Timer = TimeBot(ROLE, print_timings)  # simple timing class
 def start_print():
     print(docstring)
     print("\nMASTER PROCESS STARTED\n")
-    print("Running on " + str(size) + " nodes")
-    print("Using Tolerance: " + str(eps))
-    print("Using Folder: " + str(name))
-    print("Using PI version:", str(config.PI_VERSION))
-    print("Using Parallel PI:", str(config.PARALLEL_PI))
-    print(
-        "Using Parallel outer subtraction:",
-        str(config.NUMBA_OUTER_SUBTRACTION_PARALLEL),
-    )
-    print("Lazy Omega: " + str(config.MPI_LAZY_OMEGA))
-    print("OMP_NUM_THREADS: " + str(os.environ["OMP_NUM_THREADS"]))
-    try:
-        print("NUMBA_NUM_THREADS: " + str(os.environ["NUMBA_NUM_THREADS"]))
-    except:
-        print("NUMBA_NUM_THREADS: UNKNOWN")
-    print("Folder Path: " + os.getcwd())
-    print("Propagation algorithm: Adaptive Runge-Kutta " + _rkmethod)
-    print("-----------------")
-    print("Initial.py keys:")
-    for kw in _initp.__dict__.keys():
-        if "__"  in kw:
-            pass
-        elif kw=="np":
-            pass
-        else:
-            print(kw+" : " +str( _initp.__dict__[kw]))
-    print("\n")
-    print("Args: " + str(args))
-    print("Source-scheme:\n")
-    print("Master Node: " + str(rank))
-    print("Worker Nodes: " + str(src)[1:-1])
+    print(f"Running on {size} nodes")
+    print(f"Using Tolerance: {eps}")
+    print(f"Using Folder: {name}")
+    print(f"Using PI version: {config.PI_VERSION}")
+    print(f"Using Parallel PI: {config.PARALLEL_PI}")
+    print(f"Using Parallel outer subtraction: {config.NUMBA_OUTER_SUBTRACTION_PARALLEL}")
+    print(f"Lazy Omega: {config.MPI_LAZY_OMEGA}")
+    print(f"OMP_NUM_THREADS: {os.environ['OMP_NUM_THREADS']}")
+    print(f"NUMBA_NUM_THREADS: {os.environ.get('NUMBA_NUM_THREADS', 'UNKNOWN')}")
+    print(f"Folder Path: {os.getcwd()}")
+    print(f"Propagation algorithm: Adaptive Runge-Kutta {_rkmethod}")
+    print("-----------------\nInitial.py keys:")
+    for kw, val in vars(_initp).items():
+        if "__" not in kw and kw != "np":
+            print(f"{kw} : {val}")
+    print(f"\n\nArgs: {args}\nSource-scheme:\n")
+    print(f"Master Node: {rank}")
+    print(f"Worker Nodes: {str(src)[1:-1]}")
     print("Index splitting: ")
-    for i, widx in enumerate(Worker_idx):
-        print("Worker Node " + str(src[i]) + " has indecies:")
-        print("k-indices: ")
-        print(widx[0])
-        print("lead-indices: ")
-        print(widx[1])
-        print("pole-indices: ")
-        print(widx[2])
-        print("eig-indices: ")
-        print(widx[3])
+    labels = ("k", "lead", "pole", "eig")
+    for node, widx in zip(src, Worker_idx):
+        print(f"Worker Node {node} has indecies:")
+        for label, idx in zip(labels, widx):
+            print(f"{label}-indices: \n{idx}")
         print("\n")
-
     print("\n")
     print("Zand program sourcecode location: \n", __file__)
-    print("Timedependent Bias:")
-    print(SourceCode(bias))
-    print("Timedependent part of Hamiltonian dH:")
-    print(SourceCode(dH))
-    print("Dissipator ")
-    print(SourceCode(dissipator))
-    print("\n\n-----------------")
-    print("# Start of Run! # ")
-    print("-----------------")
-
-def transform_vec_Tv(vec, T):
-    for i1 in range(vec.shape[0]):
-        for i2 in range(vec.shape[1]):
-            for i3 in range(vec.shape[2]):
-                for i4 in range(vec.shape[3]):
-                    vec[i1, i2, i3, i4, :] = T[i1] @ vec[i1, i2, i3, i4, :]
-def transform_vec_vT(vec, T):
-    for i1 in range(vec.shape[0]):
-        for i2 in range(vec.shape[1]):
-            for i3 in range(vec.shape[2]):
-                for i4 in range(vec.shape[3]):
-                    vec[i1, i2, i3, i4, :] = vec[i1, i2, i3, i4, :] @ T[i1]
+    print(f"Timedependent Bias:\n{SourceCode(bias)}")
+    print(f"Timedependent part of Hamiltonian dH:\n{SourceCode(dH)}")
+    print(f"Dissipator \n{SourceCode(dissipator)}")
+    print("\n\n-----------------\n# Start of Run! # \n-----------------")
 
 # Function for density matrix EOM
 def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
