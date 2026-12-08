@@ -283,3 +283,16 @@ def DM_other_mat_analysis_inner(dm, Lmat):
                 out[m, n] =  np.trace(res)
         O.append(out)
     return O
+
+def transform_vec_Tv(vec, T):
+    for i1 in range(vec.shape[0]):
+        for i2 in range(vec.shape[1]):
+            for i3 in range(vec.shape[2]):
+                for i4 in range(vec.shape[3]):
+                    vec[i1, i2, i3, i4, :] = T[i1] @ vec[i1, i2, i3, i4, :]
+def transform_vec_vT(vec, T):
+    for i1 in range(vec.shape[0]):
+        for i2 in range(vec.shape[1]):
+            for i3 in range(vec.shape[2]):
+                for i4 in range(vec.shape[3]):
+                    vec[i1, i2, i3, i4, :] = vec[i1, i2, i3, i4, :] @ T[i1]

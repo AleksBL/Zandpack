@@ -278,11 +278,9 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
     _overlap = S05 @ S05
     _overlap_nonzero = np.abs(_overlap)>1e-6
     Sm1  = Sm05 @ Sm05  # NEW
+    _orthogonal = False
     if np.abs((S05 @ S05) - np.eye(Sm1.shape[-1])).max() < 1e-10:
         _orthogonal = True
-    else:
-        _orthogonal = False
-    ####
     H0  = S05 @ D["H_Ortho"].astype(np.complex128) @ S05  # NEW
     H0[np.abs(H0)<1e-13] = 0.0
     if np.abs(H0 - H0.transpose(0,2,1).conj()).max() < 1e-13:
@@ -306,7 +304,6 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
         print("Nonhermitian error (Overlap): " + str(np.abs(_overlap - _overlap.transpose(0,2,1).conj()).max()))
         print("Nonhermitian error (OHam): " + str(np.abs(D["H_Ortho"] - D["H_Ortho"].transpose(0,2,1).conj()).max()))
         print("Nonhermitian error (S05): " + str(np.abs(S05 - S05.transpose(0,2,1).conj()).max()))
-        
         print('differing bandwidths:')
         print(H0_BW_L)
         print(H0_BW_U)
@@ -321,7 +318,7 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
     Ht = CZ(H0.shape)
     D_tmp_sig = CZ(H0.shape)
     assert Sm1.shape == H0.shape
-    # Possibly load in saved files
+    # Possibly load saved files
     if usesave == False:
         sig0 = Sm05 @ D["DM_Ortho"] @ Sm05  # NEW
         t0 = T0
@@ -350,7 +347,6 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
     Q_sum   = CZ((NK, NO, NO))
     SIGS    = CZ((RK_N + 1,) + tmp_sig.shape)
     Delta_a = np.zeros(NL)
-    ####### global_psi = CZ((NK, NL, NX, NOT, NO))
     # Shared memory array for global_psi
     gpsi_shape   = (NK, NL, NX, NOT, NO)
     gpsi_size    = np.prod(gpsi_shape)
@@ -440,9 +436,6 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
                 if i == 0:
                     tmp_sig[:, :, :] = SIGS[-1]
                 else:
-                    ##MM(SIGS[_idx_i].transpose(1, 2, 3, 0),
-                    ##    B[i, _idx_i],
-                    ##    tmp_sig, )
                     step_sig_forward_nb(SIGS, B[i].copy(), 
                                         tmp_sig, np.array(_idx_i) )
                 _Timer.time(
@@ -465,8 +458,6 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
                     ["Broadcast System at ts", "Barrier 3 wait"] )
                 comm.Barrier() # Barrier 3, wait for assignment of values to
                                # global sigHt
-                # shared_memory_instead!
-                ### comm.Bcast(sigHt,   root=0)
                 _Timer.time(
                     ["Barrier 3 wait", "Broadcast Deltas"] )
                 comm.Bcast(Delta_a, root=0)
@@ -476,19 +467,14 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
                 # the RHS of the sigma EOM.
                 #   Commutator simplifies when H(t) and sigma are hermitian
                 #   hbar multiplied with here, gets divided with later
-                
-                # Original
-                # D_tmp_sig  = Sm1 @ Ht @ tmp_sig  # NEW
                 bandedmatmat(Ht,  tmp_sig, # Ht @ tmp_sig
                              D_tmp_sig,    # write to 
                              Nblocks_min_banded, skip_bw)
                 if _orthogonal == False:
                     D_tmp_sig = Sm1 @ D_tmp_sig
-                
                 D_tmp_sig -= D_tmp_sig.transpose(0, 2, 1).conj()  # NEW
                 D_tmp_sig *= -1j
                 D_tmp_sig -= hbar * dissipator(ts, tmp_sig)
-                ########### D_tmp_sig = -1j*(HS - HS.transpose(0,2,1).conj()) - hbar*dissipator(ts, tmp_sig)
                 _Timer.time(["Commutator for sigma", "Assemble global Psi"])
                 # Collect PSI parts, assemble and resend to nodes
                 comm.Barrier()# Barrier 4, wait for assignm. to global_psi (psi conj.)
@@ -512,29 +498,20 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
                     for elec_count in range(NL):
                         _cur  = np.trace(tmp_PI[:, elec_count, :, :], 
                                          axis1=1, axis2=2)
-                        ### Change 26.11.2026: remove second trace, just multiply by two
-                        ### _cur += np.trace(tmp_PI[:, elec_count, :, :].conj().transpose(0, 2, 1),
-                        ###                  axis1=1, axis2=2)
-                        ### currents[elec_count] += [_cur.real/hbar]
-                        # current = 2*Re tr(PI) = tr(PI) + tr(PI^dag),
                         currents[elec_count] += [2 * _cur.real/hbar]
                         if _testing_save_pole:
-                            _tr_x_diff =np.abs(currents[elec_count][-1]
-                                           - pole_currents[elec_count][-1].sum(axis=1)
-                                           )
+                            _tr_x_diff = np.abs(currents[elec_count][-1]
+                                            - pole_currents[elec_count][-1].sum(axis=1) )
                             assert (_tr_x_diff < 1e-11).all(), "Pole-resolved current not equal to total current, aborting!!! ("+str(_tr_x_diff)+")"
                     if save_PI:
                         PI_holder += [tmp_PI.copy()]
                 _Timer.time(["Calculate Currents", "Sigma EOM"])
-                # Q_sum  = tmp_PI.sum(axis=1) @ Sm1  # NEW
-                #+#+#+#+#+#+# NEW
                 np.sum(tmp_PI, axis=1, out=Q_sum)
                 if (len(orbidx_uall) < (0.75 * NO)):
                     Q_sum = Q_sum[:, :, orbidx_uall] @  Sm1_sub_master_func
                 else:
                     Q_sum = Q_sum @ Sm1
-                #+#+#+#+#+#+#
-                Q_sum += Q_sum.transpose(0, 2, 1).conj()  # NEW
+                Q_sum += Q_sum.transpose(0, 2, 1).conj()
                 D_tmp_sig += Q_sum
                 D_tmp_sig *= h/hbar
                 SIGS[i, :, :, :] = D_tmp_sig[:, :, :]
@@ -542,9 +519,8 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
             _Timer.time(["Collect Error"])
             TE2_1 = TERR2_sig_nb(SIGS[0:RK_N], CT)
             for kk in range(len(src)):
-                comm.Recv(
-                    worker_errors[kk], source=src[kk], tag=Worker_tags[kk]
-                )
+                comm.Recv(worker_errors[kk], source=src[kk], 
+                          tag=Worker_tags[kk] )
             _Timer.time(["Collect Error", "Calculate Error"])
             TE = (TE2_1 + sum(sum(worker_errors))) ** 0.5
             Step_Fourth = 1 if TE < eps else 0
@@ -580,10 +556,6 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
         _Timer.time(["Update Sigma"])
         _Timer.time(["Intermediate Save"])
         ### MISTAKE FIX 25.08.2026
-        ### t0 gets updated by new h instead of old h. This is not correct.
-        ##### OLD CODE:
-        ##### t0 += h
-        ### new: update by old_h
         t0 += old_h
         DM += [SIGS[-1].copy()]
         times += [t0 + 0.0]
@@ -667,8 +639,6 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
             if len(_uno)>9:
                 _uno = _uno[:9]
             _nlpr = len(currents) + 1
-            _p_jmax = NOT / hbar
-            # "\033[4mhello\033[0m"
             def repl_flstr(s):
                 return s.replace("e-0","e-").replace("e+0","e+")
             CHUNK_STRING =(_uno
@@ -717,7 +687,6 @@ def SIGMA(stepsize=stepsize, T0=t0, T1=t1):
             print(CHUNK_STRING)
             # End of printing.
             _Timer.time(["Print out"])
-            
         _Timer.time(["Full Save"], skip_next=[True])
         mystring = _Timer.generate_timings()
         if print_timings:
@@ -736,7 +705,6 @@ def Worker(role_info):
         dot_prod_zero_tol = float(os.environ["dot_prod_zero_tol"])
     except:
         pass
-
     filename = SaveDir + name + "." + role_info[0]
     comm.Barrier()
     with open(filename, "w") as file:
@@ -745,7 +713,6 @@ def Worker(role_info):
         file.write("\nrole_info \n")
         for v in role_info:
             file.write(str(v) + "\n")
-
     h, ts = 0.0, 0.0
     k_idx = role_info[1]
     nk = len(k_idx)
@@ -755,7 +722,6 @@ def Worker(role_info):
     nx = len(pole_idx)
     eig_idx = role_info[4]
     neig = len(eig_idx)
-    
     Sm05 = D["S^(-0.5)"].astype(np.complex128)  # NEW
     S05  = np.linalg.inv(Sm05)  # NEW
     Sm1  = Sm05 @ Sm05  # NEW
@@ -818,13 +784,8 @@ def Worker(role_info):
                               dtype=DT, 
                               shape=gpsi_shape)
     comm.Barrier() # Barrier 1, make global_psi
-    ###  global_sigHt = CZ((2*NK, NO, NO))
-    
-    ####################################
-    # Shared memery array for sig and H
-    ####################################
+    ### Shared memery array for sig and H
     sigHt_shape  = (2 * NK, NO, NO)
-    # sigHt_size   = np.prod(sigHt_shape)
     sigHt_nbytes = 0 # sigHt_size * mpi_dtype_size
     win          = MPI.Win.Allocate_shared(sigHt_nbytes, mpi_dtype_size, comm=comm)
     sigHt_buf, sigHt_itemsize = win.Shared_query(0)
@@ -832,11 +793,6 @@ def Worker(role_info):
                               dtype=DT, 
                               shape=sigHt_shape)
     comm.Barrier() # Barrier 2, make global sigHt
-    
-    ####################################
-    #############+++++++++++############
-    ####################################
-    
     global_sig   = CZ((NK, NO, NO))
     global_Ht    = CZ((NK, NO, NO))
     Delta_a      = np.zeros(NL)
@@ -845,8 +801,6 @@ def Worker(role_info):
     tmp_psi_conj = CZ((nk, nl, nx, neig, NO))
     tmp_omg      = CZ((nk, nl, nx, neig, NL, NX, NOT))
     tmp_Ht       = CZ((nk, NO, NO))
-    
-    ####
     H0  = S05 @ D["H_Ortho"].astype(np.complex128) @ S05  # NEW
     H0[np.abs(H0)<1e-13] = 0.0
     if np.abs(H0 - H0.transpose(0,2,1).conj()).max() < 1e-13:
@@ -856,7 +810,6 @@ def Worker(role_info):
     elif np.abs(H0 - H0.transpose(0,2,1).conj()).max() < 1e-6:
         print("Hamiltonian was not completely hermitian, corrected it by H0 = 0.5(H0 + H0*)")
         print("Nonhermitian error (Ham):     " + str(np.abs(H0 - H0.transpose(0,2,1).conj()).max()))
-        ## print("Nonhermitian error (Overlap): " + str(np.abs(_overlap - _overlap.transpose(0,2,1).conj()).max()))
         print("Nonhermitian error (S05): " + str(np.abs(S05 - S05.transpose(0,2,1).conj()).max()))
         H0 = 0.5 * (H0 + H0.conj().transpose(0,2,1))
     H0_BW_L,H0_BW_U = bandwidth(H0)
@@ -874,12 +827,8 @@ def Worker(role_info):
     else:
         skip_bw = False
     del H0, H0_BW_L, H0_BW_U, MM_nblocks
-    ####
-    
-    # tmp_upper_Q = CZ((nk, nk, NO*(NO+1)))
     PSIS = CZ((RK_N + 1,) + tmp_psi.shape)
     OMGS = CZ((RK_N + 1,) + (nk, nl, nx, neig, NL, NX, NOT))
-
     PSIS[-1] = psi0[:, :, :, :, :]
     OMGS[-1] = omg0[:, :, :, :, :, :, :]
     del psi0, omg0
@@ -920,9 +869,6 @@ def Worker(role_info):
     _is_fpole_loc = _is_fpole_all[pole_idx]
     assert (np.abs(diff_GGP_GLP    ).sum(axis=(0,1,3))[_is_fpole_loc]<1e-14).all()
     assert (np.abs(diff_GGM_GLM_all).sum(axis=(0,1,3))[_is_fpole_all]<1e-14).all()
-    ## 14.10.2026 Previous implm. which also marks fitted poles with zero coefficient as a fermi pole. (wrong)
-    ##_is_fpole_loc = (np.abs(diff_GGP_GLP).sum(axis=(0,1,3))<1e-14).copy()
-    ##_is_fpole_all = (np.abs(diff_GGM_GLM_all).sum(axis=(0,1,3))<1e-14).copy()
     if (_is_fpole_loc==False).any():
         loc_poles_only_fermi = False
     else:
@@ -936,19 +882,7 @@ def Worker(role_info):
         lrzlim_0 = _min_x_lrz
         lrzlim_1 = _max_x_lrz + 1
         assert _nlrz_loc == lrzlim_1 - lrzlim_0
-    
-    
     ## BUG FIX 14.07.2026
-    ## ravelled_lrz_idx_loc = []
-    ## ko_it = 0
-    ## for ko_i in range(nk):
-    ##     for ko_a in range(nl):
-    ##         for ko_x in range(nx):
-    ##             for ko_c in range(neig):
-    ##                 if _is_fpole_loc[ko_x]==False:
-    ##                     ravelled_lrz_idx_loc += [ko_it]
-    ##                 ko_it += 1
-    ## ravelled_lrz_idx_loc = np.array(ravelled_lrz_idx_loc)
     ravelled_lrz_idx_loc = []
     ko_it = 0
     for ko_a in range(nl):
@@ -964,20 +898,6 @@ def Worker(role_info):
     # The smaller eigenvalues are sensitive to how the iterative_PSD function
     # removed the negative eigenvalues of Gamma, so there will be some difference
     # in the size of the small eigenvalues. 
-    ## assert global_psi.shape[3] == neig # REMOVED AS OF 28.04.2026
-    #
-    
-    ## BUG FIX 14.07.2026
-    ## ravelled_lrz_idx_all = []
-    ## ko_it = 0
-    ## for ko_i in range(NK):
-    ##     for ko_x in range(NX):
-    ##         for ko_c in range(NOT):
-    ##             if _is_fpole_all[ko_x]==False:
-    ##                 ravelled_lrz_idx_all += [ko_it]
-    ##             ko_it += 1
-    ## ravelled_lrz_idx_all = np.array(ravelled_lrz_idx_all)
-    
     # 14.07 removed loop over NK, gives out of bounds error later.
     ravelled_lrz_idx_all = []
     ko_it = 0
@@ -987,18 +907,12 @@ def Worker(role_info):
                 ravelled_lrz_idx_all += [ko_it]
             ko_it += 1
     ravelled_lrz_idx_all = np.array(ravelled_lrz_idx_all)
-    ## BUG FIX 14.07.2026
-    # del ko_it, ko_i, ko_a, ko_x, ko_c
     del ko_it, ko_a, ko_x, ko_c
     _null_idx = np.where(_is_fpole_loc==False)[0]
-    
     assert _is_fpole_all.ndim == 1
     assert _is_fpole_loc.ndim == 1
-    #####
-    
     Xpp = pickout(D["Xpp"]).copy()
     Xpm_all = D["Xpm"][k_idx, :, :, :NOT].copy()
-
     for i in range(Xpp.shape[-1]):
         assert np.allclose(Xpp[:, :, :, i], Xpp[:, :, :, 0])
     for i in range(Xpm_all.shape[-1]):
@@ -1006,13 +920,9 @@ def Worker(role_info):
     om_shape = (nk, nl * nx * neig, NL * NX * NOT)
     alloc_psi_1 = CZ(tmp_psi.shape)
     alloc_omg_1 = CZ((nk, NL * NX * NOT, NO))
-    # alloc_omg_2_shape    = (nk, nl * nx * neig,       NX * NOT)
     alloc_omg_2_shape_v2 = (nk, nl * nx * neig,    _nlrz * NOT)
-    
     alloc_omg_3    = CZ((nk, nl * nx * neig, NO))
     alloc_omg_4    = CZ((nk, nl * nx * neig, NL * NX * NOT))
-    
-    # VIEW INTO alloc_omg_4!!!!!!
     if _nlrz_loc > 0:
         alloc_omg_4_v2 = alloc_omg_4.reshape(nk, nl, nx, neig, 
                                                  NL, NX, NOT)[:,:,lrzlim_0:lrzlim_1,:,:,:,:]
@@ -1022,7 +932,6 @@ def Worker(role_info):
             alloc_omg_4_v2.reshape(nk, nl * _nlrz_loc * neig, NL * NX * NOT),
             alloc_omg_4), \
             "MM output would be a silent copy; the alloc_omg_4 write is lost"
-    
     orbidx_xi_nonzero = np.where(
         (np.abs(xi) > dot_prod_zero_tol).any(axis=(0, 1, 2, 3))
     )[0]
@@ -1082,8 +991,6 @@ def Worker(role_info):
     alloc_psi_2 = CZ((nk, nl * nx * neig, len(orbidx_Ixi_all_nonzero)))
     all_xi_1 = all_xi_1[:, :, :, :, orbidx_Ixi_all_nonzero].copy()
     all_xi_shape_2 = (nk, NL * NX * NOT, alloc_psi_2.shape[-1])
-    # psi_shape_2 = (nk, nl, nx, neig, alloc_psi_2.shape[-1])
-
     alligned_arrs_1 = [
         CZ((nk, nl * nx * neig, len(orbidx_alpha[_ia]))) for _ia in range(NL)
     ]
@@ -1110,9 +1017,7 @@ def Worker(role_info):
     )
     dPsi_const = _multiply(np.expand_dims(GL_P, 4), xi)
     transform_vec_Tv(dPsi_const, Sm1[k_idx])  # Multiply with S^-1 factor
-
     del Sm05, S05
-
     for _ia in range(NL):
         _vals = alloc_omg_1[:, _ia * NX * NOT: (_ia + 1) * NX * NOT]
         alligned_arrs_2[_ia][:, :, :] = _vals[
@@ -1120,7 +1025,6 @@ def Worker(role_info):
         ].transpose(0, 2, 1)
         assert alligned_arrs_2[_ia].flags["OWNDATA"] == True
     alligned_arrs_2_v2 = [v[:,:,ravelled_lrz_idx_all].copy() for v in alligned_arrs_2]
-    
     alligned_arr_3[:, :, :] = alloc_omg_3[:, :, orbidx_xi_nonzero]
     assert alligned_arr_3.flags["OWNDATA"] == True
     if loc_poles_only_fermi==False:
@@ -1138,14 +1042,11 @@ def Worker(role_info):
         del process, psutil
 
     Sm1_sub = Sm1[k_idx][:, :, orbidx_Ixi_all_nonzero].copy()
-    
     ### Distribute peak memory usage by
     ### alternating if the memory-bound step runs first or last. 
+    calc_what_deriv_list = [1,0]
     if np.mod(rank,2) == 0:
         calc_what_deriv_list = [0,1]
-    else:
-        calc_what_deriv_list = [1,0]
-    
     h_ts = (0.0, 0.0)
     while True:
         Step_Fourth = 0
@@ -1161,16 +1062,13 @@ def Worker(role_info):
                     return
                 if i == 0:
                     _t0_ = 0.0 + ts
-                #comm.Bcast(global_sigHt, root=0)
                 # Recieve sigHt
                 _Timer.time(["Recieve System at ts", "Barrier 3 waittime"])
-                comm.Barrier() # Barrier 3, wait for assignment of values to
-                               # global sigHt
+                comm.Barrier() # Barrier 3, wait for assignment of values to global sigHt
                 _Timer.time(["Barrier 3 waittime", "Recieve Delta and assign HSig"])
                 comm.Bcast(Delta_a,   root=0)
                 global_Ht[:, :, :]  = global_sigHt[0:NK, :, :]
                 global_sig[:, :, :] = global_sigHt[NK:, :, :]
-                
                 _Timer.time(
                     ["Recieve Delta and assign HSig", "Make Xpp, Xpm, tmp_sig & tmp_Ht"]
                 )
@@ -1178,8 +1076,6 @@ def Worker(role_info):
                 Xpp_delta =     Xpp     + loc_delta[nax, :, nax, nax]
                 Xpm_all_delta = Xpm_all + Delta_a[nax, :, nax, nax]
                 tmp_sig = global_sig[k_idx]
-                
-                # tmp_Ht  = Sm1[k_idx] @ global_Ht[k_idx]  # 1. part of 1. term
                 # Compute (H^T @ S^-T) and conjugate after to get S^-1 @ H
                 if _orthogonal == False:
                     bandedmatmat(global_Ht[k_idx].transpose(0,2,1), 
@@ -1188,9 +1084,7 @@ def Worker(role_info):
                     tmp_Ht[:,:,:] = tmp_Ht.transpose(0,2,1)
                 else:
                     tmp_Ht[:,:,:] = global_Ht[k_idx,:,:]
-                
                 tmp_Ht /= hbar
-
                 _Timer.time(
                     ["Make Xpp, Xpm, tmp_sig & tmp_Ht",
                      "Initial Matrix Multiplication Psi"]
@@ -1203,17 +1097,6 @@ def Worker(role_info):
                     )
                     tmp_omg[:, :, :, :, :, :, :] = OMGS[-1]
                 else:
-                    ## BOTTLENECK RIGHT HERE AT THE MOMENT
-                    ## THIS SUM IS BOTTLENECKED BY MEMORY SPEED
-                    ## MM( PSIS[_idx_i].transpose(1, 2, 3, 4, 5, 0),
-                    ##    B[i, _idx_i],
-                    ##    tmp_psi,   )
-                    ## MM( OMGS[_idx_i].transpose(1, 2, 3, 4, 5, 6, 7, 0),
-                    ##    B[i, _idx_i],
-                    ##    tmp_omg,   )
-                    ## print( PSIS.shape, B[i].copy(), np.array(_idx_i))
-                    ## NEW FUNCTIONS TO DO THIS
-                    
                     step_psi_forward_nb(PSIS, B[i].copy(),tmp_psi,
                                        np.array(_idx_i) )
                     _Timer.time(
@@ -1222,14 +1105,10 @@ def Worker(role_info):
                     )
                     step_omg_forward_nb_fermi_opti(OMGS, B[i].copy(),tmp_omg,
                                        np.array(_idx_i), _is_fpole_loc, _is_fpole_all)
-                    ###step_omg_forward_(OMGS, B[i].copy(),tmp_omg,
-                    ###                   np.array(_idx_i) )
                 _Timer.time(["Initial Matrix Multiplication Omg",
                              "Send local Psi, recieve Global Psi, conjugate"] )
-                ####comm.Send(tmp_psi, dest=0, tag=Worker_tags[number])
                 # Shared Memory
-                np.conj(tmp_psi, # write to tmp_psi_conj
-                        out=tmp_psi_conj )
+                np.conj(tmp_psi, out=tmp_psi_conj)
                 global_psi[
                        k_idx   [:, None, None, None],
                        lead_idx[None, :, None, None],
@@ -1246,12 +1125,9 @@ def Worker(role_info):
                 assert 1 in calc_what_deriv_list
                 for _c_psi_omg in calc_what_deriv_list:
                     if _c_psi_omg == 0:
-                        ######
                         ###### PSI PART
-                        ######
                         _Timer.time(["Calculate local dPsi/dt P1 (new matvec)"] )
                         # Calculation of dΨ/dt
-                        # Original: 
                         # NOTE: tmp_Ht is not sparse, its really S^-1 @ H
                         #       !! unless its an orthogonal basis !!
                         MM( tmp_psi,
@@ -1260,10 +1136,8 @@ def Worker(role_info):
                            ),
                            PSIS[i],
                         )
-                        
                         _Timer.time(["Calculate local dPsi/dt P1 (new matvec)",
                                      "Calculate local dPsi/dt P2"] )
-                        
                         _multiply(
                             np.expand_dims(Xpp_delta/hbar, 4),
                             tmp_psi,
@@ -1273,7 +1147,6 @@ def Worker(role_info):
                         _Timer.time(["Calculate local dPsi/dt P2",
                                      "Calculate local dPsi/dt P3"]
                                     )
-                        
                         # constant inhomogenous term
                         PSIS[i] += dPsi_const
                         _Timer.time(["Calculate local dPsi/dt P3",
@@ -1286,13 +1159,6 @@ def Worker(role_info):
                            sig_red,
                            alloc_psi_1,
                            )  # diff * sig * xi    term
-                        
-                        ## original
-                        ## MM(xi,
-                        ##    np.expand_dims(tmp_sig.transpose((0, 2, 1)), (1, 2)),
-                        ##    alloc_psi_1,
-                        ##    )  # diff * sig * xi    term
-                        
                         _multiply(
                             np.expand_dims(diff_GGP_GLP, 4),
                             alloc_psi_1,
@@ -1302,7 +1168,6 @@ def Worker(role_info):
                         _Timer.time(["Calculate local dPsi/dt P4",
                                      "Calculate local dPsi/dt P5"]
                                     )
-                        
                         MM(
                             tmp_omg.reshape(om_shape),
                             all_xi_1.reshape(all_xi_shape_2),
@@ -1311,20 +1176,15 @@ def Worker(role_info):
                         _Timer.time(["Calculate local dPsi/dt P5",
                                      "Calculate local dPsi/dt P6"]
                                     )
-                        
                         PSIS[i] += np.matmul(Sm1_sub[:, nax, :, :], 
                                              alloc_psi_2[:, :, :, nax]
                                              )[..., 0].reshape(nk, nl, nx, neig, NO)
                         PSIS[i] *= (-1j * h)
-                        ######
                         ###### PSI PART STOP
-                        ######
                         _Timer.time(["Calculate local dPsi/dt P6"]
                                     )
                     if _c_psi_omg == 1:
-                        #####
                         ##### OMG PART START
-                        #####
                         _Timer.time(["Calculate local dOmega/dt P1"]
                                     )
                         
@@ -1338,12 +1198,6 @@ def Worker(role_info):
                                 nk, nl * nx * neig, NO
                             )[:, :, orbidx_alpha[_ia]]
                             alligned_arrs_1[_ia] *= h
-                            #### Orig
-                            # MM(alligned_arrs_1[_ia],
-                            #    alligned_arrs_2[_ia],
-                            #    OMGS[i, :, :, :, :, _ia, :, :].reshape(
-                            #    alloc_omg_2_shape), )     # assign, used, resets from last step
-                            #          # Be sure the arr. given to MM can be assigned to!
                             MM(alligned_arrs_1[_ia],
                                alligned_arrs_2_v2[_ia],
                                OMGS[i, :, :,   :,      :, 
@@ -1355,7 +1209,6 @@ def Worker(role_info):
                         _Timer.time(["Calculate local dOmega/dt P1",
                                      "Calculate local dOmega/dt P2"]
                                     )
-                        
                         if loc_poles_only_fermi==False:
                             # if only fermi poles, this term is zero.
                             alligned_arr_4[:, :, :] = global_psi[k_idx].reshape(
@@ -1366,13 +1219,10 @@ def Worker(role_info):
                                alligned_arr_4, 
                                alloc_omg_4_v2.reshape(nk, nl * _nlrz_loc * neig, NL * NX * NOT)
                                )
-                        
                         _Timer.time(["Calculate local dOmega/dt P2",
                                      "Calculate local dOmega/dt P3"]
                                     )
                         ### This term gets added in OuterSubtract...Add
-                        ### OMGS[i] += alloc_omg_4.reshape(nk, nl, nx, neig, NL, NX, NOT)
-                        ### 
                         ## *hard_opti assumes Xpp_delta[:,:,:,c] is the same for all c
                         ## *hard_opti assumes Xpm_all_delta[:,:,:,c] is the same for all c
                         if loc_poles_only_fermi==False:
@@ -1395,13 +1245,8 @@ def Worker(role_info):
                                 _is_fpole_all, # Fermi pole bool array
                               )
                         _Timer.time(["Calculate local dOmega/dt P3"])
-                        #####
                         ##### OMG PART STOP
-                        #####
-                
                 _Timer.time(["Calculate Derivatives"])
-                    
-
             _Timer.time(["Calculate Psi error"])
             local_error[0] = TERR2_psi_nb(PSIS[0:RK_N], CT)
             _Timer.time(["Calculate Psi error",
@@ -1413,7 +1258,6 @@ def Worker(role_info):
             Step_Fourth = comm.bcast(Step_Fourth, root=0)
             _Timer.time(["Send local error and recieve Succes/Failure"])
         _Timer.time(["Save State"])
-
         pass_checkpoint_and_not_saved = (_t0_ > checkpoints) * (
             checkpoint_bookkeeper == 0
         )
@@ -1443,7 +1287,6 @@ def Worker(role_info):
         if print_timings:
             with open(filename, "a") as file:
                 file.write(mystring)
-
 if ROLE == "Sigma":
     SIGMA()
 elif "Worker" in ROLE:
