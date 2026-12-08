@@ -142,8 +142,7 @@ SaveDir += "/"
 comm       = MPI.COMM_WORLD
 rank, size = comm.Get_rank(), comm.Get_size()
 # Shorthands
-nax = np.newaxis
-DT  = np.complex128
+nax,DT = np.newaxis, np.complex128
 mpi_dtype_size = MPI.DOUBLE_COMPLEX.Get_size() # complex128 datatype
 
 ai_bandedmatmat_ban = "ZP_BAN_AI_BANDEDMATMAT" in os.environ
@@ -198,8 +197,7 @@ Nblocks_min_banded = config.N_blocks_min
 # Readins from saved folder, imported from "Initial"
 NK = D["H_Ortho"].shape[0]
 NO = D["H_Ortho"].shape[-1]
-NL = D["psi_shape"][1]
-NX = D["psi_shape"][2]
+NL, NX = D["psi_shape"][1:3] 
 # Bookkeeping MPI
 src = get_sources_scheme2(size)
 # Upper cutoff for nonzero eigenvalues per lead
