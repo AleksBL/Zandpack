@@ -21,7 +21,7 @@ import os
 from Zandpack.k0nfig import RK_Method
 
 try:
-    # RK_Method = RK45, RK78, DOP54, cash-karp
+    # RK_Method = RK45, RK78, DOP54, cash-karp, BS5
     RK_Method = os.environ['RK_method']
 except:
     pass
@@ -166,9 +166,40 @@ if RK_Method=='cash-karp':
     
     def hnew_func(h, TE,eps): 
         return 0.9 * h * (eps / TE) ** 0.2
-    
-    
-    
+if RK_Method == 'BS5':
+    # Bogacki-Shampine 5(4) pair (RKSUITE coefficients), 8 stages (7 + FSAL stage).
+    # Ref: P. Bogacki, L.F. Shampine, "An efficient Runge-Kutta (4,5) pair",
+    #      Comput. Math. Appl. 32(6), 1996, 15-28. doi:10.1016/0898-1221(96)00141-1
+    # Cross-checked vs JuliaDiffEq BS5 / numipedia; see AleksBL/Zandpack issue #19.
+    # Verified: order-4 conditions exact for b4 and b5; R(z)=exp(z) to z^5 (b5);
+    # real-axis stability extent ~3.988 (DOPRI5: ~3.307). Local extrapolation:
+    # 5th-order solution propagates, CT = b5 - b4 is the error estimate.
+    RK_N = 8
+    A = np.array([0, 1/6, 2/9, 3/7, 2/3, 3/4, 1, 1])
+    B = np.array([
+        [np.nan,         np.nan,          np.nan,           np.nan,        np.nan,      np.nan,       np.nan,        np.nan, 1],
+        [1/6,            np.nan,          np.nan,           np.nan,        np.nan,      np.nan,       np.nan,        np.nan, 1],
+        [2/27,           4/27,            np.nan,           np.nan,        np.nan,      np.nan,       np.nan,        np.nan, 1],
+        [183/1372,      -162/343,         1053/1372,        np.nan,        np.nan,      np.nan,       np.nan,        np.nan, 1],
+        [68/297,        -4/11,            42/143,           1960/3861,     np.nan,      np.nan,       np.nan,        np.nan, 1],
+        [597/22528,      81/352,          63099/585728,     58653/366080,  4617/20480,  np.nan,       np.nan,        np.nan, 1],
+        [174197/959244, -30942/79937,    8152137/19744439, 666106/1039181,-29421/29068,482048/414219,np.nan,        np.nan, 1],
+        [587/8064,       0,               4440339/15491840, 24353/124800,  387/44800,  2152/5985,   7267/94080,   np.nan, 1],
+    ])
+    b5 = np.array([587/8064, 0, 4440339/15491840, 24353/124800, 387/44800, 2152/5985, 7267/94080, 0])
+    b4 = np.array([2479/34992, 0, 123/416, 612941/3411720, 43/1440, 2272/6561, 79937/1113912, 3293/556956])
+    CT = b5 - b4                          # error estimate, includes FSAL stage k8
+    CH = np.hstack((b5, np.array([1.])))  # CH[-1] = 1 (y_n slot); CH[7] = 0 (k8 not in update)
+    idxholder = {0: None,
+                 1: [0, 8],
+                 2: [0, 1, 8],
+                 3: [0, 1, 2, 8],
+                 4: [0, 1, 2, 3, 8],
+                 5: [0, 1, 2, 3, 4, 8],
+                 6: [0, 1, 2, 3, 4, 5, 8],
+                 7: [0, 2, 3, 4, 5, 6, 8]}   # B[7,1] = 0 exactly -> index 1 skipped
+    def hnew_func(h, TE, eps):
+        return 0.9 * h * (eps / TE) ** 0.2
 
 # if RK_Method == 'DVERK':
 #     RK_N = 8
