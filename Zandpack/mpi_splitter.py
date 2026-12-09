@@ -622,7 +622,7 @@ def _helper_partition_scheme3(nw, nk, nl, nx, noT_lead):
     out2      = [out[i] for i in priority]
     return out2
 
-def partition_scheme3(i,nw, nk, nl, nx, noT_lead, eigsplit=1):
+def partition_scheme3(i,nw, nk, nl, nx, noT_lead, eigsplit=1,nlrz=None):
     out = _helper_partition_scheme3(nw, nk, nl, nx, noT_lead)
     M   = ['Sigma', 'Worker']
     K   = np.arange(nk).astype(int)

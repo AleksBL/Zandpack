@@ -209,7 +209,7 @@ src = get_sources_scheme2(size)
 # Upper cutoff for nonzero eigenvalues per lead
 noT_lead = find_max_orbital_idx_per_lead(D["GG_P"], D["GL_P"], D["zero_tol"])
 NOT = max(noT_lead)
-ROLE_INFO = partition_scheme(rank, size, NK, NL, NX, noT_lead)
+ROLE_INFO = partition_scheme(rank, size, NK, NL, NX, noT_lead, nlrz=int(D["num_lorentzians"]))
 ROLE = ROLE_INFO[0]
 tag_count = 10
 Worker_tags = []
