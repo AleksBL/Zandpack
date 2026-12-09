@@ -215,7 +215,7 @@ tag_count = 10
 Worker_tags = []
 Worker_idx = []
 for v in src:
-    Worker_idx += [partition_scheme(v, size, NK, NL, NX, noT_lead)[1:]]
+    Worker_idx += [partition_scheme(v, size, NK, NL, NX, noT_lead, nlrz=int(D["num_lorentzians"]))[1:]]
     Worker_tags += [tag_count]
     tag_count += 1
 # Timer class for printing timings
