@@ -157,6 +157,45 @@ def TERR2_omg_nb(Omg_v, b):
                                     tmp += Omg_v[i,j,k,l,m,n,y,x] * _b[i]
                                 err += tmp.real**2 + tmp.imag**2
     return err
+@njit(fastmath=fm, parallel=parallel, inline=inline)
+def TERR2_omg_nb_fpole_opti(Omg_v, b, fp_loc, fp_all):
+    """TERR2_omg_nb, skipping the Fermi-Fermi block.
+
+    Omg_v   (n1, nk, nl, nx, neig, NLA, NX, NOT)  -- Omega derivatives 0..RK_N-1
+    b       LTE weights, length n1
+    fp_loc  (nx,)  True where the *local*  pole is a Fermi pole
+    fp_all  (NX,)  True where the *global* pole is a Fermi pole
+    """
+    n1, n2, n3, n4, n5, n6, n7, n8 = Omg_v.shape
+    _b = np.ascontiguousarray(b)
+    assert Omg_v.ndim == 8
+    assert _b.ndim == 1
+    assert _b.shape[0] == n1
+    assert len(fp_loc) == n4
+    assert len(fp_all) == n7
+    err = 0.0
+    for j in range(n2):
+        for k in prange(n3):
+            for l in range(n4):
+                is_fp_loc = fp_loc[l]
+                for m in range(n5):
+                    for n in range(n6):
+                        for y in range(n7):
+                            is_fp_all = fp_all[y]
+                            if is_fp_loc and is_fp_all:
+                                pass
+                            else:
+                                for x in range(n8):
+                                    tmp = 0.0 + 0.0j
+                                    for i in range(n1):
+                                        tmp += Omg_v[i, j, k, l, m, n, y, x] * _b[i]
+                                    err += tmp.real**2 + tmp.imag**2
+    return err
+
+def TERR2_omg_wrapper(Omg_v, b, fp_loc = None, fp_all = None):
+    if fp_loc is None or fp_all is None:
+        return TERR2_omg_nb(Omg_v, b)
+    return TERR2_omg_nb_fpole_opti(Omg_v, b, fp_loc, fp_all)
 
 ### TESTS ###
 DO_TEST=False

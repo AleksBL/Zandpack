@@ -31,7 +31,7 @@ from Zandpack.mpi_splitter import (
 from Zandpack.func_step_forward import (
     step_sig_forward_nb, step_psi_forward_nb,
     step_omg_forward_nb_fermi_opti,
-    TERR2_sig_nb, TERR2_psi_nb, TERR2_omg_nb)
+    TERR2_sig_nb, TERR2_psi_nb, TERR2_omg_wrapper)
 from Zandpack.mpi_funcs import (_multiply, 
                                 OuterSubtraction_hard_opti_V2_Add_fpole_opti,
                                 OuterSubtraction_hard_opti_V2_NOADD_fpole_opti,
@@ -1257,7 +1257,8 @@ def Worker(role_info):
             local_error[0] = TERR2_psi_nb(PSIS[0:RK_N], CT)
             _Timer.time(["Calculate Psi error",
                          "Calculate Omega error"])
-            local_error[1] = TERR2_omg_nb(OMGS[0:RK_N], CT)
+            local_error[1] = TERR2_omg_wrapper(OMGS[0:RK_N], CT, 
+                                               _is_fpole_loc, _is_fpole_all)
             _Timer.time(["Calculate Omega error",
                          "Send local error and recieve Succes/Failure"])
             comm.Send(local_error, dest=0, tag=Worker_tags[number])
