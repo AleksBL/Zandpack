@@ -25,7 +25,6 @@ import Zandpack.k0nfig as config
 from Zandpack.mpi_runge_kutta_methods import A, B, CT, CH, RK_N, idxholder, hnew_func
 from Zandpack.mpi_runge_kutta_methods import RK_Method as _rkmethod
 from Zandpack.mpi_splitter import (
-    partition_scheme3,
     get_sources_scheme2,
     find_max_orbital_idx_per_lead)
 from Zandpack.func_step_forward import (
@@ -49,6 +48,7 @@ options = {"initial_file"   : "Initial.py",
            "psi_start"      : "None",
            "omg_start"      : "None",
            "bandedmatmat"   : "True",
+           "balanced_scheme": "False",
           }
 
 SourceCode = inspect.getsource
@@ -163,6 +163,12 @@ else:
     def bandedmatmat(M, K, out, min_nb, skip_bw):
         """ Simple numpy matmul, no use of bandedness for input matrices."""
         np.matmul(M, K, out=out)
+if options["balanced_scheme"].lower() == "true":
+    print("Using balancing scheme")
+    from Zandpack.mpi_splitter import partition_scheme4 as partition_scheme
+else:
+    print("Using simple scheme")
+    from Zandpack.mpi_splitter import partition_scheme3 as partition_scheme
 
 def CZ(s):
     return np.zeros(s, dtype=DT)
@@ -203,13 +209,13 @@ src = get_sources_scheme2(size)
 # Upper cutoff for nonzero eigenvalues per lead
 noT_lead = find_max_orbital_idx_per_lead(D["GG_P"], D["GL_P"], D["zero_tol"])
 NOT = max(noT_lead)
-ROLE_INFO = partition_scheme3(rank, size, NK, NL, NX, noT_lead)
+ROLE_INFO = partition_scheme(rank, size, NK, NL, NX, noT_lead)
 ROLE = ROLE_INFO[0]
 tag_count = 10
 Worker_tags = []
 Worker_idx = []
 for v in src:
-    Worker_idx += [partition_scheme3(v, size, NK, NL, NX, noT_lead)[1:]]
+    Worker_idx += [partition_scheme(v, size, NK, NL, NX, noT_lead)[1:]]
     Worker_tags += [tag_count]
     tag_count += 1
 # Timer class for printing timings

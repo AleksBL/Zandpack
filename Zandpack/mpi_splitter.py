@@ -635,7 +635,199 @@ def partition_scheme3(i,nw, nk, nl, nx, noT_lead, eigsplit=1):
         out = out[i-1]
         return [M[1]+str(i-1), K, np.array([out[0]]), out[1], out[2]]
 
+_M = ("Sigma", "Worker")
+def _split_counts(total, k):
+    """Sizes of the ``k`` chunks that ``np.array_split(arange(total), k)`` gives."""
+    q, r = divmod(int(total), int(k))
+    return [q + 1 if j < r else q for j in range(int(k))]
 
+def _pole_chunks(nlrz, nx, k):
+    """Split the pole axis into ``k`` chunks, each Lorentzian then Fermi.
+
+    The Lorentzian range ``[0, nlrz)`` and the Fermi range ``[nlrz, nx)`` are
+    given to the ``k`` chunks as evenly as integer arithmetic allows, so chunk
+    ``j`` receives ``ceil`` or ``floor`` of ``nlrz/k`` Lorentzian poles and of
+    ``(nx-nlrz)/k`` Fermi poles. That is what equalises the omega P2 term, the
+    one term whose cost depends on the kind of pole rather than only on the
+    count. Every chunk is ``[Lorentzians..., Fermi...]`` ordered, which is the
+    ordering mpi/nozand asserts on.
+
+    ``nlrz=None`` means the pole kinds are unknown; the contiguous split of
+    partition_scheme3 is used, which is also Lorentzian-then-Fermi ordered.
+    ``k > nx`` yields empty chunks, as ``np.array_split`` does.
+    """
+    k = int(k)
+    if k <= 0:
+        raise ValueError("k must be positive, got %d" % k)
+    nx = int(nx)
+    if nlrz is None:
+        return [c.astype(np.int64)
+                for c in np.array_split(np.arange(nx, dtype=np.int64), k)]
+    nlrz = int(np.clip(int(nlrz), 0, nx))
+    sizes = _split_counts(nx, k)
+    nl = _split_counts(nlrz, k)
+    chunks = []
+    lo = 0
+    fo = nlrz
+    for j in range(k):
+        a = np.arange(lo, lo + nl[j], dtype=np.int64)
+        lo += nl[j]
+        nf = sizes[j] - nl[j]
+        b = np.arange(fo, fo + nf, dtype=np.int64)
+        fo += nf
+        chunks.append(np.concatenate((a, b)).astype(np.int64))
+    return chunks
+
+def _max_chunk_load(mo, nx, nlrz, k, alpha, beta):
+    """Cost of the slowest of the ``k`` chunks, in closed form.
+
+    ``k > nx`` gives ``p = 0``, so the empty chunks contribute nothing and the
+    result is the same as for ``k = nx``.
+    """
+    p, rx = divmod(int(nx), int(k))
+    if nlrz is None:
+        return float(mo) * beta * ((p + 1) if rx > 0 else p)
+    q, rl = divmod(int(nlrz), int(k))
+    cands = []
+    if min(rl, rx) > 0:
+        cands.append((q + 1, p + 1))
+    if rx > rl:
+        cands.append((q, p + 1))
+    if rl > rx:
+        cands.append((q + 1, p))
+    if k > max(rl, rx):
+        cands.append((q, p))
+    best = 0.0
+    for n_l, size in cands:
+        if size >= n_l:
+            best = max(best, alpha * n_l + beta * (size - n_l))
+    return float(mo) * best
+
+def _chunk_loads(mo, nx, nlrz, k, alpha, beta):
+    """Modelled cost of each of the ``k`` chunks of a lead."""
+    sizes = _split_counts(nx, k)
+    if nlrz is None:
+        nl = [0] * int(k)
+    else:
+        nl = _split_counts(int(np.clip(int(nlrz), 0, int(nx))), k)
+    return np.array([float(mo) * (alpha * nl[j] + beta * (sizes[j] - nl[j]))
+                     for j in range(int(k))], dtype=np.float64)
+
+def _lead_cost_table(mo, nx, nlrz, alpha, beta, kcap):
+    """``table[k]`` = cost of the slowest worker on this lead with ``k`` workers."""
+    table = np.empty(int(kcap) + 1, dtype=np.float64)
+    table[0] = np.inf
+    for k in range(1, int(kcap) + 1):
+        table[k] = _max_chunk_load(mo, nx, nlrz, k, alpha, beta)
+    return table
+
+def _check_feasible(nw, nlead, nx, strict=True, rank=None):
+    """Raise when the worker count cannot produce a usable partition.
+
+    Depends only on ``(nw, nlead, nx)``, which are identical on every rank, and
+    carries the rank in the message so a multi rank log shows it everywhere.
+    """
+    nw = int(nw)
+    nlead = int(nlead)
+    nx = int(nx)
+    who = "" if rank is None else "rank %d: " % int(rank)
+    NW = nw - 1
+    if NW < nlead:
+        raise ValueError(
+            "%spartition_scheme4 needs at least one worker per lead: nw=%d gives "
+            "%d workers for nl=%d leads" % (who, nw, NW, nlead))
+    if strict and NW > nlead * nx:
+        raise ValueError(
+            "%spartition_scheme4 is oversubscribed: nw=%d gives %d workers for "
+            "nl=%d leads x nx=%d poles = %d non empty pole sets. Use nw <= %d, or "
+            "pass strict=False to leave the surplus workers idle as "
+            "partition_scheme3 does."
+            % (who, nw, NW, nlead, nx, nlead * nx, nlead * nx + 1))
+
+def _choose_worker_counts(nw, mo, nx, nlrz, alpha, beta, strict=True):
+    """Integer worker count per lead, minimising the largest chunk load.
+
+    Greedy on the max: hand each spare worker to the lead that currently has the
+    most expensive slowest chunk. Because the table holds the exact chunk loads,
+    this prefers counts that divide ``nx`` well even when the proportional
+    allocation would not. Ties are broken towards the lead with fewer workers,
+    so a surplus spreads out instead of piling onto one lead.
+    """
+    mo = np.asarray(mo, dtype=np.int64)
+    nlead = int(mo.shape[0])
+    nw = int(nw)
+    nx = int(nx)
+    _check_feasible(nw + 1, nlead, nx, strict=strict)
+    oversubscribed = nw > nlead * nx
+    kcap = (nw - nlead + 1) if oversubscribed else min(nx, nw - nlead + 1)
+    tables = [_lead_cost_table(int(mo[ia]), nx, nlrz, alpha, beta, kcap)
+              for ia in range(nlead)]
+    k = np.ones(nlead, dtype=np.int64)
+    for _ in range(nw - nlead):
+        cand = [ia for ia in range(nlead) if k[ia] < kcap]
+        if not cand:
+            break
+        best = max(cand, key=lambda ia: (tables[ia][k[ia]],
+                                         tables[ia][k[ia]] - tables[ia][k[ia] + 1],
+                                         -int(k[ia])))
+        k[best] += 1
+    assert int(k.sum()) == nw
+    return k
+
+def _helper_partition_scheme4(nw, nk, nl, nx, noT_lead, nlrz=None,
+                              alpha=2.0, beta=1.0, strict=True):
+    """Return the worker partitions, index = worker number.
+
+    ``alpha`` is the relative cost of a Lorentzian pole and ``beta`` that of a
+    Fermi pole, both multiplied by ``noT_lead[ia]``. The defaults follow the load
+    model: omega P2 is of the same order as psi P5, so a Lorentzian pole costs
+    about twice a Fermi pole. Because ``nlrz`` and ``nx`` are global, the ratio
+    only affects which chunk a rank receives, not the worker counts.
+    """
+    noT_lead = np.asarray(noT_lead, dtype=np.int64)
+    nlead = int(noT_lead.shape[0])
+    nx = int(nx)
+    NW = int(nw) - 1
+    k = _choose_worker_counts(NW, noT_lead, nx, nlrz, alpha, beta, strict=strict)
+
+    out = []
+    for ia in range(nlead):
+        mo = int(noT_lead[ia])
+        loads = _chunk_loads(mo, nx, nlrz, int(k[ia]), alpha, beta)
+        for j, pp in enumerate(_pole_chunks(nlrz, nx, int(k[ia]))):
+            first = int(pp[0]) if pp.size else -1
+            out.append((float(loads[j]), ia, first, pp))
+
+    out.sort(key=lambda t: (t[0], t[1], t[2]))
+    return [[ia, pp, np.arange(0, int(noT_lead[ia]), dtype=np.int64)]
+            for _, ia, _, pp in out]
+
+def partition_scheme4(i, nw, nk, nl, nx, noT_lead, nlrz=None,
+                      alpha=2.0, beta=1.0, strict=True):
+    """Load balanced analogue of partition_scheme3.
+
+    Returns the same five element list, ``[name, k_idx, lead_idx, pole_idx,
+    orbital_idx]``, so it is a drop in replacement. ``nlrz`` is
+    ``D["num_lorentzians"]``, the number of Lorentzian poles and the index at
+    which the Fermi poles start; leave it ``None`` to fall back to the
+    contiguous pole split. ``strict`` (default) raises instead of idling surplus
+    workers when there are more workers than poles.
+    """
+    noT_lead = np.asarray(noT_lead, dtype=np.int64)
+    _check_feasible(nw, int(noT_lead.shape[0]), nx, strict=strict, rank=int(i))
+    out = _helper_partition_scheme4(nw, nk, nl, nx, noT_lead, nlrz=nlrz,
+                                    alpha=alpha, beta=beta, strict=strict)
+    K = np.arange(nk).astype(int)
+    L = np.arange(nl).astype(int)
+    X = np.arange(nx).astype(int)
+    orb = np.arange(0, int(noT_lead.max()) + 1)
+    if i == 0:
+        return [_M[0], K, L, X, orb]
+    if i < 1 or i > len(out):
+        raise ValueError("rank %d has no partition among %d workers"
+                         % (i, len(out)))
+    ia, pp, oo = out[int(i) - 1]
+    return [_M[1] + str(int(i) - 1), K, np.array([ia]), pp, oo]
 
 
 
