@@ -623,6 +623,11 @@ def _helper_partition_scheme3(nw, nk, nl, nx, noT_lead):
     return out2
 
 def partition_scheme3(i,nw, nk, nl, nx, noT_lead, eigsplit=1,nlrz=None):
+    # Note that both in this function the rank=0 (MASTER) returns
+    # orbital indices that are not consistent with the rest. These
+    # orbital indices are not used anywhere for rank=0, so it doesnt
+    # affect anything. However this should be noted if this ever changes
+
     out = _helper_partition_scheme3(nw, nk, nl, nx, noT_lead)
     M   = ['Sigma', 'Worker']
     K   = np.arange(nk).astype(int)
@@ -803,7 +808,7 @@ def _helper_partition_scheme4(nw, nk, nl, nx, noT_lead, nlrz=None,
             for _, ia, _, pp in out]
 
 def partition_scheme4(i, nw, nk, nl, nx, noT_lead, nlrz=None,
-                      alpha=2.0, beta=1.0, strict=True):
+                      alpha=2.0, beta=1.0, strict=True, wholecheck=True):
     """Load balanced analogue of partition_scheme3.
 
     Returns the same five element list, ``[name, k_idx, lead_idx, pole_idx,
@@ -813,6 +818,10 @@ def partition_scheme4(i, nw, nk, nl, nx, noT_lead, nlrz=None,
     contiguous pole split. ``strict`` (default) raises instead of idling surplus
     workers when there are more workers than poles.
     """
+    # Note that both in this function the rank=0 (MASTER) returns
+    # orbital indices that are not consistent with the rest. These
+    # orbital indices are not used anywhere for rank=0, so it doesnt
+    # affect anything. However this should be noted if this ever changes
     noT_lead = np.asarray(noT_lead, dtype=np.int64)
     _check_feasible(nw, int(noT_lead.shape[0]), nx, strict=strict, rank=int(i))
     out = _helper_partition_scheme4(nw, nk, nl, nx, noT_lead, nlrz=nlrz,
@@ -827,13 +836,25 @@ def partition_scheme4(i, nw, nk, nl, nx, noT_lead, nlrz=None,
         raise ValueError("rank %d has no partition among %d workers"
                          % (i, len(out)))
     ia, pp, oo = out[int(i) - 1]
+    if wholecheck:
+        checker = np.zeros((nl, nx),dtype=int)
+        for _o in out:
+            _lead, _pole = _o[0], _o[1]
+            PoleChecker(checker, np.array([_lead]), _pole)
+        assert (checker == 1).all()
     return [_M[1] + str(int(i) - 1), K, np.array([ia]), pp, oo]
 
-
-
-
-
-
+from numba import njit
+@njit
+def ZCount(z, ki, li, xi):
+    for k in ki:
+        for l in li:
+            for x in xi:
+                z[k,l,x] +=1
+def PoleChecker(z, li, xi):
+    for l in li:
+        for x in xi:
+            z[l,x] +=1
 
 # Check that runs every time the code is called 
 # and fails if the partition scheme does not work
@@ -843,15 +864,6 @@ if _Check:
     x_checks  = [3,10,11,32,49,52,61,215]
     nw_checks = [2,3,4,7,8,12,16,20,24,28,32,40,48,56,112]
     nw_checks2= [7,8,12,16,20,24,28,32,40,48,56,112]
-    
-    from numba import njit
-    @njit
-    def ZCount(z, ki, li, xi):
-        for k in ki:
-            for l in li:
-                for x in xi:
-                    z[k,l,x] +=1
-    
     for iw in nw_checks:
         for ik in k_checks:
             for il in l_checks:
