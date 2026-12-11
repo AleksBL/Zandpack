@@ -48,7 +48,7 @@ options = {"initial_file"   : "Initial.py",
            "psi_start"      : "None",
            "omg_start"      : "None",
            "bandedmatmat"   : "True",
-           "balanced_scheme": "False",
+           "balanced_scheme": "True",
           }
 
 SourceCode = inspect.getsource
