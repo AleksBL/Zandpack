@@ -838,10 +838,25 @@ def partition_scheme4(i, nw, nk, nl, nx, noT_lead, nlrz=None,
     ia, pp, oo = out[int(i) - 1]
     if wholecheck:
         checker = np.zeros((nl, nx),dtype=int)
+        _nl = int(np.clip(int(nlrz), 0, int(nx))) if nlrz is not None else None
         for _o in out:
             _lead, _pole = _o[0], _o[1]
             PoleChecker(checker, np.array([_lead]), _pole)
+            if _nl is not None:
+                _fp = _pole >= _nl          # True where the pole is Fermi
+                assert np.all(_fp[:-1] <= _fp[1:]), (
+                    "lead %d chunk is not Lorentzians-first" % _lead)
         assert (checker == 1).all()
+        if _nl is not None:
+            for _ia in range(len(noT_lead)):
+                _chunks = [_o[1] for _o in out if _o[0] == _ia]
+                _k = len(_chunks)
+                _sizes = sorted(len(_p) for _p in _chunks)
+                _nlors = sorted(int((_p < _nl).sum()) for _p in _chunks)
+                assert _sizes == sorted(_split_counts(nx, _k)), (
+                    "lead %d chunk sizes disagree with the cost model" % _ia)
+                assert _nlors == sorted(_split_counts(_nl, _k)), (
+                    "lead %d Lorentzian counts disagree with the cost model" % _ia)
     return [_M[1] + str(int(i) - 1), K, np.array([ia]), pp, oo]
 
 from numba import njit
